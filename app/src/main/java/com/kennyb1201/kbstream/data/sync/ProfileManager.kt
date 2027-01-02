@@ -1,6 +1,7 @@
 package com.kennyb1201.kbstream.data.sync
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
 import com.kennyb1201.kbstream.data.mdblist.MdbListClient
 import com.kennyb1201.kbstream.data.settings.AppPreferences
@@ -114,7 +115,8 @@ object ProfileManager {
     private class PendingTransaction(
         var list: List<Profile>,
         var activateId: String? = null,
-        var aborted: Boolean = false
+        var aborted: Boolean = false,
+        val markerEdits: MutableList<(SharedPreferences.Editor) -> Unit> = ArrayList()
     )
     private val pendingTx = ThreadLocal<PendingTransaction?>()
 
@@ -548,8 +550,10 @@ object ProfileManager {
             return false
         }
         val final = tx.list
-        if (final == start) return true
-        val ok = saveProfiles(context, final)
+        if (final == start && tx.markerEdits.isEmpty()) return true
+        val ok = saveProfiles(context, final, extraEdits = { editor ->
+            tx.markerEdits.forEach { edit -> edit(editor) }
+        })
         if (!ok) {
             restoreVaultPins(context, startPins, final)
             return false
@@ -602,7 +606,12 @@ object ProfileManager {
     fun profileStamp(context: Context, profileId: String): Long =
         Prefs.file(context, PREFS).getLong(profileEditKey(profileId), 0L)
 
-    private fun commitMutation(context: Context, updated: List<Profile>, activateId: String? = null): Boolean {
+    private fun commitMutation(
+        context: Context,
+        updated: List<Profile>,
+        activateId: String? = null,
+        markerEdits: ((SharedPreferences.Editor) -> Unit)? = null
+    ): Boolean {
         if (!Prefs.isLoaded(context, PREFS)) {
             Log.e(TAG, "Refusing profile mutation: identity store not loaded")
             return false
@@ -611,9 +620,13 @@ object ProfileManager {
         if (tx != null) {
             tx.list = updated
             if (activateId != null) tx.activateId = activateId
+            markerEdits?.let { tx.markerEdits.add(it) }
             return true
         }
-        if (!saveProfiles(context, updated)) return false
+        // Markers ride in the SAME committed editor as profiles_json, before
+        // any blob publish/outbox enqueue: a failed/dropped save drops both,
+        // and no publish can race ahead of the marker.
+        if (!saveProfiles(context, updated, extraEdits = markerEdits)) return false
         _profiles.value = updated
         pushProfilesBlob(context, updated)
         _activeProfile.value?.let { active ->
@@ -650,14 +663,14 @@ object ProfileManager {
     }
 
     @Synchronized
-    fun rename(context: Context, profileId: String, newName: String, avatarIndex: Int? = null, customAvatarUrl: String? = null) {
-        val current = writableCurrent(context) ?: return
+    fun rename(context: Context, profileId: String, newName: String, avatarIndex: Int? = null, customAvatarUrl: String? = null): Boolean {
+        val current = writableCurrent(context) ?: return false
         val safeUrl: String? = if (customAvatarUrl == null) {
             null
         } else {
-            AvatarRules.safeRemoteUrl(customAvatarUrl) ?: return
+            AvatarRules.safeRemoteUrl(customAvatarUrl) ?: return false
         }
-        if (current.none { it.id == profileId }) return
+        if (current.none { it.id == profileId }) return false
         val updated = current.map { p ->
             when {
                 p.id != profileId -> p
@@ -668,12 +681,13 @@ object ProfileManager {
                 )
             }
         }
-        if (commitMutation(context, updated) && safeUrl != null) {
-            Prefs.file(context, PREFS).edit()
-                .remove(profileAvatarClearedKey(profileId))
-                .remove(profileAvatarDataClearedKey(profileId))
-                .apply()
-        }
+        val markerEdit: ((SharedPreferences.Editor) -> Unit)? = if (safeUrl != null) {
+            { editor ->
+                editor.remove(profileAvatarClearedKey(profileId))
+                editor.remove(profileAvatarDataClearedKey(profileId))
+            }
+        } else null
+        return commitMutation(context, updated, markerEdits = markerEdit)
     }
 
     /** Persists the picker's user order (Batch G3). */
@@ -875,11 +889,11 @@ object ProfileManager {
 
     /** Explicitly sets (or clears) a profile's custom avatar URL. Clearing also drops uploaded data. */
     @Synchronized
-    fun setCustomAvatar(context: Context, profileId: String, url: String?) {
-        val current = writableCurrent(context) ?: return
-        if (current.none { it.id == profileId }) return
+    fun setCustomAvatar(context: Context, profileId: String, url: String?): Boolean {
+        val current = writableCurrent(context) ?: return false
+        if (current.none { it.id == profileId }) return false
         // G2: only https avatars are stored/fetched; anything else is refused.
-        val safe = if (url == null) null else AvatarRules.safeRemoteUrl(url) ?: return
+        val safe = if (url == null) null else AvatarRules.safeRemoteUrl(url) ?: return false
         val updated = current.map { p ->
             when {
                 p.id != profileId -> p
@@ -887,39 +901,43 @@ object ProfileManager {
                 else -> p.copy(customAvatarUrl = safe)
             }
         }
-        if (!commitMutation(context, updated)) return
-        val markers = Prefs.file(context, PREFS).edit()
-        if (safe == null) {
-            // Explicit clear stamp mirrors the PIN clear stamp; an absent
-            // remote avatar field alone can never erase this local avatar.
-            val now = System.currentTimeMillis()
-            markers.putLong(profileAvatarClearedKey(profileId), now)
-            markers.putLong(profileAvatarDataClearedKey(profileId), now)
+        val markerEdit: (SharedPreferences.Editor) -> Unit = if (safe == null) {
+            // Explicit clear stamp mirrors the PIN clear stamp; it commits in
+            // the same editor as the profile change, before any blob publish.
+            { editor ->
+                val now = System.currentTimeMillis()
+                editor.putLong(profileAvatarClearedKey(profileId), now)
+                editor.putLong(profileAvatarDataClearedKey(profileId), now)
+            }
         } else {
-            markers.remove(profileAvatarClearedKey(profileId))
-            markers.remove(profileAvatarDataClearedKey(profileId))
+            { editor ->
+                editor.remove(profileAvatarClearedKey(profileId))
+                editor.remove(profileAvatarDataClearedKey(profileId))
+            }
         }
-        markers.apply()
+        return commitMutation(context, updated, markerEdits = markerEdit)
     }
 
     /** Sets the uploaded-avatar payload (data URL) for a profile. */
     @Synchronized
-    fun setAvatarData(context: Context, profileId: String, dataUrl: String?) {
-        val current = writableCurrent(context) ?: return
-        if (current.none { it.id == profileId }) return
-        val safe = if (dataUrl == null) null else AvatarRules.safeAvatarData(dataUrl) ?: return
+    fun setAvatarData(context: Context, profileId: String, dataUrl: String?): Boolean {
+        val current = writableCurrent(context) ?: return false
+        if (current.none { it.id == profileId }) return false
+        val safe = if (dataUrl == null) null else AvatarRules.safeAvatarData(dataUrl) ?: return false
         val updated = current.map { p ->
             if (p.id != profileId) p else p.copy(avatarData = safe)
         }
-        if (!commitMutation(context, updated)) return
-        val markers = Prefs.file(context, PREFS).edit()
-        if (safe == null) {
-            markers.putLong(profileAvatarDataClearedKey(profileId), System.currentTimeMillis())
+        val markerEdit: (SharedPreferences.Editor) -> Unit = if (safe == null) {
+            { editor ->
+                editor.putLong(profileAvatarDataClearedKey(profileId), System.currentTimeMillis())
+            }
         } else {
-            markers.remove(profileAvatarClearedKey(profileId))
-            markers.remove(profileAvatarDataClearedKey(profileId))
+            { editor ->
+                editor.remove(profileAvatarClearedKey(profileId))
+                editor.remove(profileAvatarDataClearedKey(profileId))
+            }
         }
-        markers.apply()
+        return commitMutation(context, updated, markerEdits = markerEdit)
     }
 
     /**
@@ -948,15 +966,15 @@ object ProfileManager {
      * base64 data URL directly on the profile — so the avatar syncs to
      * every device inside the profiles blob (no file sharing needed).
      */
-    fun finalizeAvatar(context: Context, profileId: String, pendingUrl: String?) {
-        when {
-            pendingUrl == null -> return
+    fun finalizeAvatar(context: Context, profileId: String, pendingUrl: String?): Boolean {
+        if (pendingUrl == null) return true
+        return when {
             pendingUrl.startsWith("file://") -> {
                 val src = android.net.Uri.parse(pendingUrl).path?.let { java.io.File(it) }
-                if (src == null || !src.exists()) return
+                if (src == null || !src.exists()) return false
                 val dataUrl = encodeAvatarDataUrl(src)
                 src.delete()
-                if (dataUrl != null) setAvatarData(context, profileId, dataUrl)
+                if (dataUrl != null) setAvatarData(context, profileId, dataUrl) else false
             }
             else -> setCustomAvatar(context, profileId, pendingUrl)
         }
@@ -1003,19 +1021,18 @@ object ProfileManager {
         context: Context,
         profileId: String,
         pendingUrl: String?
-    ) {
-        if (pendingUrl == null) return
+    ): Boolean {
+        if (pendingUrl == null) return true
         if (!pendingUrl.startsWith("file://")) {
-            setCustomAvatar(context, profileId, pendingUrl)
-            return
+            return setCustomAvatar(context, profileId, pendingUrl)
         }
-        val src = android.net.Uri.parse(pendingUrl).path?.let { java.io.File(it) } ?: return
-        if (!src.exists()) return
+        val src = android.net.Uri.parse(pendingUrl).path?.let { java.io.File(it) } ?: return false
+        if (!src.exists()) return false
         val dataUrl = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             encodeAvatarDataUrl(src)
         }
         src.delete()
-        if (dataUrl != null) setAvatarData(context, profileId, dataUrl)
+        return if (dataUrl != null) setAvatarData(context, profileId, dataUrl) else false
     }
 
     @Synchronized
@@ -1388,7 +1405,8 @@ object ProfileManager {
          * stamps each profile it writes, which is the merge's LWW input; the
          * cloud-apply path passes false because a pulled blob is not an edit.
          */
-        stampEdits: Boolean = true
+        stampEdits: Boolean = true,
+        extraEdits: ((SharedPreferences.Editor) -> Unit)? = null
     ): Boolean {
         if (!Prefs.isLoaded(context, PREFS)) {
             Log.e(
@@ -1456,6 +1474,7 @@ object ProfileManager {
                 editor.putLong(profileEditKey(profile.id), now)
             }
         }
+        extraEdits?.invoke(editor)
         // Batch C1: return the real durability outcome. A dropped/failed save
         // must never look like success to callers that publish or push.
         val saved = editor.commit()
@@ -1601,17 +1620,29 @@ object ProfileManager {
     }
 
     private fun pushProfilesBlob(context: Context, profiles: List<Profile>) {
-        if (profiles.isEmpty() && deletedIds(context).isEmpty()) return
-        if (!Prefs.isLoaded(context, PREFS)) return
-        com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext?.let { appContext ->
-            val blob = profilesSyncBlob(appContext)
-            if (blob.isEmpty()) return@let
-            SupabaseSync.enqueuePrefs(
-                appContext,
-                PrefsPayloadBuilder.KEY_PROFILES,
-                blob
-            )
+        if (profiles.isEmpty() && deletedIds(context).isEmpty()) {
+            Log.w(TAG, "profiles blob publish skipped: empty profiles and no tombstones")
+            return
         }
+        if (!Prefs.isLoaded(context, PREFS)) {
+            Log.w(TAG, "profiles blob publish skipped: identity store not loaded")
+            return
+        }
+        val appContext = com.kennyb1201.kbstream.data.addon.AppContextHolder.appContext
+        if (appContext == null) {
+            Log.w(TAG, "profiles blob publish skipped: no app context")
+            return
+        }
+        val blob = profilesSyncBlob(appContext)
+        if (blob.isEmpty()) {
+            Log.w(TAG, "profiles blob publish skipped: blob was empty/unreadable")
+            return
+        }
+        SupabaseSync.enqueuePrefs(
+            appContext,
+            PrefsPayloadBuilder.KEY_PROFILES,
+            blob
+        )
     }
 
     /**
@@ -1718,7 +1749,12 @@ object ProfileManager {
 
     @Synchronized
     fun applyProfilesPayload(context: Context, payload: kotlinx.serialization.json.JsonObject) {
-        val arr = payload["profiles"] as? JsonArray ?: return
+        val arr = payload["profiles"] as? JsonArray
+        if (arr == null) {
+            lastSyncApplyResult = "empty"
+            Log.w(TAG, "refusing to apply profiles payload without a profiles array")
+            return
+        }
         val list = arr.mapNotNull { el ->
             val obj = el as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
             fun str(k: String) = (obj[k] as? JsonPrimitive)?.content
@@ -1890,6 +1926,12 @@ object ProfileManager {
                     else -> {
                         val localStamp = effectiveStamp(stampPrefs.getLong(profileEditKey(id), 0L))
                         val remoteStamp = effectiveStamp(remoteStamps[id] ?: 0L)
+                        val localAvatarCleared = effectiveStamp(
+                            stampPrefs.getLong(profileAvatarClearedKey(id), 0L)
+                        )
+                        val localAvatarDataCleared = effectiveStamp(
+                            stampPrefs.getLong(profileAvatarDataClearedKey(id), 0L)
+                        )
                         // Deterministic tiebreak (C2); the legacy helper remains
                         // ProfileMergeRules.winner(localStamp, remoteStamp) for
                         // tests that pin its base tie-keeps-local rule.
@@ -1899,31 +1941,45 @@ object ProfileManager {
                             remoteEditMs = remoteStamp,
                             remoteTieKey = ProfileStampRules.tieKey(remote)
                         )
+                        val cleared = ProfileStampRules.sanitize(remotePinCleared[id] ?: 0L, nowStamp)
+                        val avatarCleared = ProfileStampRules.sanitize(
+                            remoteAvatarCleared[id] ?: 0L,
+                            nowStamp
+                        )
+                        val avatarDataCleared = ProfileStampRules.sanitize(
+                            remoteAvatarDataCleared[id] ?: 0L,
+                            nowStamp
+                        )
+                        if (chosen == ProfileMergeRules.TAKE_REMOTE && remoteStamp > 0L) {
+                            adoptedStamps[id] = remoteStamp
+                        }
+                        if (chosen == ProfileMergeRules.TAKE_REMOTE && cleared > 0L) {
+                            adoptedPinClears[id] = cleared
+                        }
+                        // Adopt avatar clear stamps per field even when the local
+                        // record won, so a newer clear is never dropped.
+                        if (avatarCleared > 0L && avatarCleared >= localAvatarCleared) {
+                            adoptedAvatarClears[id] = avatarCleared
+                        }
+                        if (avatarDataCleared > 0L &&
+                            avatarDataCleared >= localAvatarDataCleared
+                        ) {
+                            adoptedAvatarDataClears[id] = avatarDataCleared
+                        }
+                        val avatar = ProfileMergeRules.avatarFor(
+                            chosen = chosen,
+                            localCustomAvatarUrl = localProfile.customAvatarUrl,
+                            localAvatarData = localProfile.avatarData,
+                            remoteCustomAvatarUrl = remote.customAvatarUrl,
+                            remoteAvatarData = remote.avatarData,
+                            remoteAvatarClearedAtMs = avatarCleared,
+                            remoteAvatarDataClearedAtMs = avatarDataCleared,
+                            localEditMs = localStamp,
+                            remoteEditMs = remoteStamp,
+                            localAvatarClearedAtMs = localAvatarCleared,
+                            localAvatarDataClearedAtMs = localAvatarDataCleared
+                        )
                         if (chosen == ProfileMergeRules.TAKE_REMOTE) {
-                            val cleared = ProfileStampRules.sanitize(remotePinCleared[id] ?: 0L, nowStamp)
-                            val avatarCleared = ProfileStampRules.sanitize(
-                                remoteAvatarCleared[id] ?: 0L,
-                                nowStamp
-                            )
-                            val avatarDataCleared = ProfileStampRules.sanitize(
-                                remoteAvatarDataCleared[id] ?: 0L,
-                                nowStamp
-                            )
-                            if (remoteStamp > 0L) adoptedStamps[id] = remoteStamp
-                            if (cleared > 0L) adoptedPinClears[id] = cleared
-                            if (avatarCleared > 0L) adoptedAvatarClears[id] = avatarCleared
-                            if (avatarDataCleared > 0L) {
-                                adoptedAvatarDataClears[id] = avatarDataCleared
-                            }
-                            val avatar = ProfileMergeRules.avatarFor(
-                                chosen = chosen,
-                                localCustomAvatarUrl = localProfile.customAvatarUrl,
-                                localAvatarData = localProfile.avatarData,
-                                remoteCustomAvatarUrl = remote.customAvatarUrl,
-                                remoteAvatarData = remote.avatarData,
-                                remoteAvatarClearedAtMs = avatarCleared,
-                                remoteAvatarDataClearedAtMs = avatarDataCleared
-                            )
                             remote.copy(
                                 pinHash = ProfileMergeRules.pinFor(
                                     chosen = chosen,
@@ -1940,7 +1996,10 @@ object ProfileManager {
                                 avatarData = avatar.second
                             )
                         } else {
-                            localProfile
+                            localProfile.copy(
+                                customAvatarUrl = avatar.first,
+                                avatarData = avatar.second
+                            )
                         }
                     }
                 }

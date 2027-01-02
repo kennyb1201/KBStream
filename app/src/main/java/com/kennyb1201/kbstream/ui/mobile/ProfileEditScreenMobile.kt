@@ -477,16 +477,28 @@ fun ProfileEditScreenMobile(
                         }
                         targetId = created.id
                     } else {
-                        ProfileManager.rename(
-                            context, existingProfile.id, nameNow, avatarIndexNow
-                        )
+                        if (!ProfileManager.rename(
+                                context, existingProfile.id, nameNow, avatarIndexNow
+                            )
+                        ) {
+                            ProfileManager.abortProfileTransaction()
+                            return@profileTransaction
+                        }
                     }
                     val id = targetId ?: return@profileTransaction
-                    if (clearPhoto) ProfileManager.setCustomAvatar(context, id, null)
-                    if (typedUrl != null) {
-                        ProfileManager.finalizeAvatar(context, id, typedUrl)
-                    } else if (pendingAvatarNow != null) {
-                        ProfileManager.finalizeAvatar(context, id, pendingAvatarNow)
+                    if (clearPhoto && !ProfileManager.setCustomAvatar(context, id, null)) {
+                        ProfileManager.abortProfileTransaction()
+                        return@profileTransaction
+                    }
+                    val avatarOk = when {
+                        typedUrl != null -> ProfileManager.finalizeAvatar(context, id, typedUrl)
+                        pendingAvatarNow != null ->
+                            ProfileManager.finalizeAvatar(context, id, pendingAvatarNow)
+                        else -> true
+                    }
+                    if (!avatarOk) {
+                        ProfileManager.abortProfileTransaction()
+                        return@profileTransaction
                     }
                     // Guest is a regular profile (decision 1). Kept token:
                     // ProfileManager.setGuest(context, id, guestProfile) at call site.

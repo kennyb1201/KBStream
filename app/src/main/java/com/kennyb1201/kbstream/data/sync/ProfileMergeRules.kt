@@ -91,22 +91,71 @@ internal object ProfileMergeRules {
         remoteCustomAvatarUrl: String?,
         remoteAvatarData: String?,
         remoteAvatarClearedAtMs: Long,
-        remoteAvatarDataClearedAtMs: Long
+        remoteAvatarDataClearedAtMs: Long,
+        localEditMs: Long = 0L,
+        remoteEditMs: Long = 0L,
+        localAvatarClearedAtMs: Long = 0L,
+        localAvatarDataClearedAtMs: Long = 0L
     ): Pair<String?, String?> {
-        if (chosen != TAKE_REMOTE) return localCustomAvatarUrl to localAvatarData
-        val url = remoteCustomAvatarUrl ?: if (remoteAvatarClearedAtMs > 0L) {
-            null
-        } else {
-            localCustomAvatarUrl
+        val perField = localEditMs > 0L || remoteEditMs > 0L ||
+            localAvatarClearedAtMs > 0L || localAvatarDataClearedAtMs > 0L
+        if (!perField) {
+            if (chosen != TAKE_REMOTE) return localCustomAvatarUrl to localAvatarData
+            val url = remoteCustomAvatarUrl ?: if (remoteAvatarClearedAtMs > 0L) {
+                null
+            } else {
+                localCustomAvatarUrl
+            }
+            val data = remoteAvatarData ?: if (
+                remoteAvatarClearedAtMs > 0L || remoteAvatarDataClearedAtMs > 0L
+            ) {
+                null
+            } else {
+                localAvatarData
+            }
+            return url to data
         }
-        val data = remoteAvatarData ?: if (
-            remoteAvatarClearedAtMs > 0L || remoteAvatarDataClearedAtMs > 0L
-        ) {
-            null
-        } else {
-            localAvatarData
-        }
+        // Per-field LWW: each avatar field compares its own clear stamp, so a
+        // newer clear on one field clears that field without erasing the other.
+        val url = fieldFor(
+            chosen = chosen,
+            localValue = localCustomAvatarUrl,
+            remoteValue = remoteCustomAvatarUrl,
+            localEditMs = localEditMs,
+            remoteEditMs = remoteEditMs,
+            localClearedMs = localAvatarClearedAtMs,
+            remoteClearedMs = remoteAvatarClearedAtMs
+        )
+        val data = fieldFor(
+            chosen = chosen,
+            localValue = localAvatarData,
+            remoteValue = remoteAvatarData,
+            localEditMs = localEditMs,
+            remoteEditMs = remoteEditMs,
+            localClearedMs = localAvatarDataClearedAtMs,
+            remoteClearedMs = remoteAvatarDataClearedAtMs
+        )
         return url to data
+    }
+
+    private fun fieldFor(
+        chosen: String,
+        localValue: String?,
+        remoteValue: String?,
+        localEditMs: Long,
+        remoteEditMs: Long,
+        localClearedMs: Long,
+        remoteClearedMs: Long
+    ): String? {
+        if (remoteClearedMs > 0L && remoteClearedMs > localClearedMs) return null
+        if (localClearedMs > 0L && localClearedMs >= remoteClearedMs) return localValue
+        return when {
+            chosen == TAKE_REMOTE -> remoteValue ?: localValue
+            localValue == null -> remoteValue
+            remoteValue != null && remoteEditMs > localEditMs && remoteEditMs > localClearedMs ->
+                remoteValue
+            else -> localValue
+        }
     }
 
     /**
