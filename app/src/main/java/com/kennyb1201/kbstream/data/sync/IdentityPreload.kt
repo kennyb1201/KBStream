@@ -111,9 +111,11 @@ internal object IdentityPreload {
     @Synchronized
     fun recheckLoaded(context: Context): Boolean {
         val app = context.applicationContext
+        val myGen: Long
         synchronized(publishLock) {
             if (joining) return false
             if (_state.value == IdentityState.READY) return true
+            myGen = generation.get()
         }
         val required = listOf(Prefs.ONBOARDING_STORE, Prefs.PROFILES_STORE)
         val storesReady = required.all { storeReady(app, it) } &&
@@ -136,9 +138,15 @@ internal object IdentityPreload {
                 loadMs = stat?.loadMs ?: old?.loadMs ?: 0L
             )
         }
+        if (!allStoresReady(refreshed)) return false
         synchronized(publishLock) {
             if (joining) return false
+            if (generation.get() != myGen) return false
             if (_state.value == IdentityState.READY) return true
+            // A store may have failed or a join may have started while the
+            // entries were being refreshed; only publish READY for the same
+            // generation with every store still ready.
+            if (!allStoresReady(refreshed)) return false
             entries = refreshed
             joined = true
             _state.value = IdentityState.READY
@@ -155,8 +163,11 @@ internal object IdentityPreload {
     fun join(context: Context): Boolean {
         val app = context.applicationContext
         watchStores(app)
-        val myGen = generation.incrementAndGet()
+        val myGen: Long
         synchronized(publishLock) {
+            // Generation bump, joining flag and LOADING must be one atomic
+            // transition so recheckLoaded cannot publish READY in between.
+            myGen = generation.incrementAndGet()
             joining = true
             _state.value = IdentityState.LOADING
         }

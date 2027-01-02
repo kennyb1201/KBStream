@@ -2683,12 +2683,10 @@ object PrefsPayloadApplier {
                 null
             }
             val applyResult = applyForKey(context, ownerId, prefKey, opened, live)
-            if (prefKey == PrefsPayloadBuilder.KEY_PROFILES &&
-                !applyResult.startsWith("applied")
-            ) {
-                // A refused profiles apply (unloaded vault, last-profile guard,
-                // failed save) is not stamped, fingerprinted or announced: the
-                // same row must apply once on the delayed retry.
+            if (!applyResult.startsWith("applied")) {
+                // Any refused handler result (unloaded vault, last-profile guard,
+                // failed save, or a future refusal) is not stamped, fingerprinted
+                // or announced: the same row must apply once on the delayed retry.
                 return verdict(applyResult)
             }
             if (prefKey == PrefsPayloadBuilder.KEY_DISPLAY_PREFS) {
@@ -2756,10 +2754,17 @@ object PrefsPayloadApplier {
      */
     suspend fun applyRestore(
         context: Context,
-        sections: List<Pair<String, JsonObject>>
+        sections: List<Pair<String, JsonObject>>,
+        recordStamps: Boolean = true,
+        skipProfiles: Boolean = false
     ) {
-        if (sections.isEmpty()) return
-        val ordered = sections.sortedBy {
+        val effective = if (skipProfiles) {
+            sections.filterNot { it.first == PrefsPayloadBuilder.KEY_PROFILES }
+        } else {
+            sections
+        }
+        if (effective.isEmpty()) return
+        val ordered = effective.sortedBy {
             if (it.first == PrefsPayloadBuilder.KEY_PROFILES) 0 else 1
         }
         prefsApplyMutex.withLock {
@@ -2787,12 +2792,14 @@ object PrefsPayloadApplier {
                 }
                 // Profiles are account-wide: their stamp is global regardless
                 // of which restored profile became active.
-                PrefsApplyStamps.recordApplied(
-                    context,
-                    globalStampScope,
-                    PrefsPayloadBuilder.KEY_PROFILES,
-                    payloadUpdatedAt(profilesSection.second)
-                )
+                if (recordStamps) {
+                    PrefsApplyStamps.recordApplied(
+                        context,
+                        globalStampScope,
+                        PrefsPayloadBuilder.KEY_PROFILES,
+                        payloadUpdatedAt(profilesSection.second)
+                    )
+                }
             }
             val profileId = ProfileStorage.activeProfileId(context)
             val stampScope = PrefsApplyStamps.scopeOf(profileId)
@@ -2802,14 +2809,16 @@ object PrefsPayloadApplier {
                 if (!applyResult.startsWith("applied")) {
                     throw IllegalStateException("restore refused $prefKey section: $applyResult")
                 }
-                PrefsApplyStamps.recordApplied(
-                    context,
-                    stampScope,
-                    prefKey,
-                    payloadUpdatedAt(payload)
-                )
+                if (recordStamps) {
+                    PrefsApplyStamps.recordApplied(
+                        context,
+                        stampScope,
+                        prefKey,
+                        payloadUpdatedAt(payload)
+                    )
+                }
             }
-            _revision.value += 1
+            if (recordStamps) _revision.value += 1
         }
     }
 

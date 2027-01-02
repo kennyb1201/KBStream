@@ -364,11 +364,11 @@ object ProfileManager {
     }
 
     internal fun resolveActiveId(context: Context): String? {
-        _activeProfile.value?.id?.let { return it }
         val prefs = Prefs.file(context, PREFS)
-        // D1: after a delete-active there IS no active profile. Never resolve
-        // another profile's stores just because one exists in the list.
+        // D1: after a delete-active there IS no active profile. This must win
+        // over a stale in-memory active from before the delete/pull.
         if (prefs.getBoolean(KEY_NO_ACTIVE, false)) return null
+        _activeProfile.value?.id?.let { return it }
         return ProfileScopeRules.resolve(
             prefs.getString(KEY_ACTIVE, null),
             loadProfiles(context).map { it.id }
@@ -400,7 +400,16 @@ object ProfileManager {
         val activeId = prefs.getString(KEY_ACTIVE, null)
         val chosen = if (noActive) null else
             (list.firstOrNull { it.id == activeId } ?: list.firstOrNull())
-        if (chosen != null || _activeProfile.value == null) _activeProfile.value = chosen
+        val previousActive = _activeProfile.value
+        // Authoritative read: KEY_NO_ACTIVE / the stored active id replaces any
+        // stale in-memory profile. Keeping the old adult here after a delete or
+        // a no-active marker was the persisted-state unmask.
+        _activeProfile.value = chosen
+        if (chosen == null && previousActive != null) {
+            runCatching { onActiveProfileChanged(null) }
+            runCatching { AppPreferences.warm(context) }
+            runCatching { KidsTimeGuard.refresh() }
+        }
         IdentityPreload.noteProfilesInit(_profiles.value.size, _activeProfile.value != null)
 
         migrateLegacyDataIfNeeded(context)
@@ -626,27 +635,29 @@ object ProfileManager {
         before: Map<String, String?>,
         after: List<Profile>
     ) {
-        after.forEach { p ->
-            if (p.id !in before) {
-                val cleared = runCatching {
-                    com.kennyb1201.kbstream.data.security.PinVault
-                        .clearProfileHash(context, p.id)
-                }.getOrDefault(false)
-                if (!cleared) Log.w(TAG, "PIN rollback failed to clear ${p.id}")
-                return@forEach
-            }
-            val old = before[p.id]
-            if (old == p.pinHash) return@forEach
+        // Cover profiles that existed before the transaction even when the
+        // staged list removed them, plus profiles created during it (clear).
+        val ids = LinkedHashSet<String>()
+        ids.addAll(before.keys)
+        after.forEach { ids.add(it.id) }
+        ids.forEach { id ->
+            val old = if (id in before) before[id] else null
+            val currentVault = runCatching {
+                com.kennyb1201.kbstream.data.security.PinVault
+                    .profileHash(context, id)
+            }.getOrNull()
+            if (old.isNullOrBlank() && currentVault == null) return@forEach
+            if (!old.isNullOrBlank() && currentVault == old) return@forEach
             val restored = runCatching {
                 if (old.isNullOrBlank()) {
                     com.kennyb1201.kbstream.data.security.PinVault
-                        .clearProfileHash(context, p.id)
+                        .clearProfileHash(context, id)
                 } else {
                     com.kennyb1201.kbstream.data.security.PinVault
-                        .setProfileHash(context, p.id, old)
+                        .setProfileHash(context, id, old)
                 }
             }.getOrDefault(false)
-            if (!restored) Log.w(TAG, "PIN rollback failed for ${p.id}")
+            if (!restored) Log.w(TAG, "PIN rollback failed for $id")
         }
     }
 

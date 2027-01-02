@@ -67,6 +67,9 @@ object BackupManager {
     private const val ADDON_PREFS = "kbstream_addons"
     private const val WATCHED_OVERRIDES_PREFS = "kbstream_watched_overrides"
     private const val PRE_RESTORE_SNAPSHOT = "kbstream_pre_restore_snapshot.json"
+    private const val STAMPS_PREFS = "kbstream_sync_apply_stamps"
+    private const val ROLLBACK_KEY = "_rollback"
+    private const val PIN_PROFILE_PREFIX = "profile_pin:"
 
     private val prefsJson = Json { ignoreUnknownKeys = true }
 
@@ -544,7 +547,7 @@ object BackupManager {
         // A3: snapshot the current state before the first write. The file is a
         // recoverable slot if the process dies mid-restore; the in-memory copy
         // rolls back an exception. Nothing is deleted until the restore lands.
-        val snapshotText = exportDocument(context).text
+        val snapshotText = snapshotForRollback(context, exportDocument(context).text)
         val snapshotFile = snapshotFile(context)
         runCatching { snapshotFile.writeText(snapshotText) }
         return@withContext try {
@@ -553,8 +556,8 @@ object BackupManager {
             }
         } catch (failure: Throwable) {
             val recovery = runCatching { snapshotFile.readText() }.getOrNull() ?: snapshotText
-            runCatching { restoreSnapshot(context, recovery) }
-            runCatching { snapshotFile.delete() }
+            val rolledBack = runCatching { restoreSnapshot(context, recovery) }.isSuccess
+            if (rolledBack) runCatching { snapshotFile.delete() }
             throw failure
         }
     }
@@ -579,25 +582,202 @@ object BackupManager {
     /** Restores prefs and rows from a snapshot without tombstones or enqueues. */
     private suspend fun restoreSnapshot(context: Context, text: String) {
         val parsed = BackupDocument.parse(text)
-        restorePrefsMap(context, PLAYER_PREFS, parsed.playerPrefs)
-        restoreAddons(context, parsed.addonsJson)
-        restoreWatchedOverrides(context, parsed.watchedOverrides)
+        val rollback = runCatching {
+            JSONObject(text.trim()).optJSONObject(ROLLBACK_KEY)
+        }.getOrNull()
         val sections = parsed.sections.map { (key, payload) ->
             key to prefsJson.parseToJsonElement(payload.toString()).jsonObject
         }
-        PrefsPayloadApplier.applyRestore(context, sections)
-        val db = WatchHistoryDatabase.getInstanceScoped(context)
-        val history = parsed.historyRows.map { it.toWatchHistoryEntity().copy(streamUrl = null) }
-        val watched = parsed.watchedRows.map { it.toWatchedStatusEntity() }
-        db.withTransaction {
-            db.watchHistoryDao().clearAll()
-            db.watchedStatusDao().clearAll()
-            db.watchHistoryDao().upsertAllRaw(history)
-            watched.chunked(150).forEach { chunk ->
-                db.watchedStatusDao().upsertAll(chunk)
+        var firstFailure: Throwable? = null
+        fun attempt(block: () -> Unit) {
+            try {
+                block()
+            } catch (error: Throwable) {
+                if (firstFailure == null) firstFailure = error
             }
         }
-        WatchedStatusRepository.invalidateAllCaches()
+        if (rollback != null) {
+            // A real rollback restores the exact identity document, tombstones,
+            // apply stamps and vault PINs before anything reads the active
+            // profile. Replaying the backup through the merge handler would
+            // keep profiles/tombstones the failed restore added or removed.
+            attempt {
+                rollback.optJSONObject("profiles")?.let {
+                    restoreExactPrefs(context, ProfileManager.PREFS_NAME, it)
+                }
+            }
+            attempt {
+                rollback.optJSONObject("stamps")?.let {
+                    restoreExactPrefs(context, STAMPS_PREFS, it)
+                }
+            }
+            attempt { restoreRollbackVaultPins(context, rollback.optJSONObject("pins")) }
+            attempt { ProfileManager.init(context) }
+            attempt {
+                restorePrefsMap(context, PLAYER_PREFS, parsed.playerPrefs)
+                restoreAddons(context, parsed.addonsJson)
+                restoreWatchedOverrides(context, parsed.watchedOverrides)
+            }
+            attempt {
+                PrefsPayloadApplier.applyRestore(
+                    context,
+                    sections,
+                    recordStamps = false,
+                    skipProfiles = true
+                )
+            }
+        } else {
+            attempt {
+                restorePrefsMap(context, PLAYER_PREFS, parsed.playerPrefs)
+                restoreAddons(context, parsed.addonsJson)
+                restoreWatchedOverrides(context, parsed.watchedOverrides)
+            }
+            attempt { PrefsPayloadApplier.applyRestore(context, sections) }
+        }
+        // The DB restore runs even when a prefs step above reported a failure,
+        // so the tracked rows are not left half-restored; the snapshot file is
+        // retained by the caller whenever any rollback step failed.
+        attempt {
+            val db = WatchHistoryDatabase.getInstanceScoped(context)
+            val history = parsed.historyRows.map { it.toWatchHistoryEntity().copy(streamUrl = null) }
+            val watched = parsed.watchedRows.map { it.toWatchedStatusEntity() }
+            db.withTransaction {
+                db.watchHistoryDao().clearAll()
+                db.watchedStatusDao().clearAll()
+                db.watchHistoryDao().upsertAllRaw(history)
+                watched.chunked(150).forEach { chunk ->
+                    db.watchedStatusDao().upsertAll(chunk)
+                }
+            }
+            WatchedStatusRepository.invalidateAllCaches()
+        }
+        firstFailure?.let { throw it }
+    }
+
+    /** Adds the exact profile/stamp/PIN state to a pre-restore snapshot. */
+    private fun snapshotForRollback(context: Context, document: String): String {
+        val rollback = JSONObject()
+        rollback.put(
+            "profiles",
+            encodeExactPrefs(Prefs.file(context, ProfileManager.PREFS_NAME))
+        )
+        rollback.put("stamps", encodeExactPrefs(Prefs.file(context, STAMPS_PREFS)))
+        val pins = JSONObject()
+        runCatching {
+            val prefs = com.kennyb1201.kbstream.data.security.SecureTokenStore
+                .prefs(context, com.kennyb1201.kbstream.data.security.PinVault.STORE)
+            prefs.all.forEach { (key, value) ->
+                if (key.startsWith(PIN_PROFILE_PREFIX) && value is String && value.isNotBlank()) {
+                    pins.put(key.removePrefix(PIN_PROFILE_PREFIX), value)
+                }
+            }
+        }
+        rollback.put("pins", pins)
+        val trimmed = document.trim()
+        if (!trimmed.endsWith("}")) return document
+        return trimmed.dropLast(1) + ",\"$ROLLBACK_KEY\":" + rollback.toString() + "}"
+    }
+
+    private fun encodeExactPrefs(prefs: android.content.SharedPreferences): JSONObject {
+        val out = JSONObject()
+        prefs.all.forEach { (key, value) ->
+            val wrapper = JSONObject()
+            when (value) {
+                is String -> wrapper.put("type", "string").put("value", value)
+                is Int -> wrapper.put("type", "int").put("value", value)
+                is Long -> wrapper.put("type", "long").put("value", value)
+                is Float -> wrapper.put("type", "float").put("value", value.toDouble())
+                is Boolean -> wrapper.put("type", "boolean").put("value", value)
+                is Set<*> -> wrapper.put("type", "set").put(
+                    "value",
+                    JSONArray().apply { value.forEach { put(it.toString()) } }
+                )
+                else -> return@forEach
+            }
+            out.put(key, wrapper)
+        }
+        return out
+    }
+
+    /** Replaces a prefs store with the exact snapshot map (including removals). */
+    private fun restoreExactPrefs(
+        context: Context,
+        prefsName: String,
+        encoded: JSONObject
+    ) {
+        val editor = Prefs.file(context, prefsName).edit().clear()
+        val keys = encoded.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val wrapper = encoded.optJSONObject(key) ?: continue
+            when (wrapper.optString("type")) {
+                "string" -> editor.putString(key, wrapper.optString("value"))
+                "int" -> editor.putInt(key, wrapper.optInt("value"))
+                "long" -> editor.putLong(key, wrapper.optLong("value"))
+                "float" -> editor.putFloat(key, wrapper.optDouble("value").toFloat())
+                "boolean" -> editor.putBoolean(key, wrapper.optBoolean("value"))
+                "set" -> {
+                    val arr = wrapper.optJSONArray("value") ?: JSONArray()
+                    val values = LinkedHashSet<String>()
+                    for (i in 0 until arr.length()) values.add(arr.optString(i))
+                    editor.putStringSet(key, values)
+                }
+            }
+        }
+        editor.commit()
+    }
+
+    /** Restores every profile PIN to its pre-restore vault state. */
+    private fun restoreRollbackVaultPins(context: Context, pins: JSONObject?) {
+        val wanted = HashMap<String, String?>()
+        if (pins != null) {
+            val keys = pins.keys()
+            while (keys.hasNext()) {
+                val id = keys.next()
+                wanted[id] = pins.optString(id).takeIf { it.isNotBlank() }
+            }
+        }
+        // Every profile in the restored document and every profile currently
+        // in the vault (including ones the failed restore created) is covered.
+        runCatching {
+            val raw = Prefs.file(context, ProfileManager.PREFS_NAME)
+                .getString("profiles_json", null)
+            if (!raw.isNullOrBlank()) {
+                val arr = JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val id = arr.optJSONObject(i)?.optString("id").orEmpty()
+                    if (id.isNotBlank() && id !in wanted) wanted[id] = null
+                }
+            }
+        }
+        runCatching {
+            val prefs = com.kennyb1201.kbstream.data.security.SecureTokenStore
+                .prefs(context, com.kennyb1201.kbstream.data.security.PinVault.STORE)
+            prefs.all.keys.forEach { key ->
+                if (key.startsWith(PIN_PROFILE_PREFIX)) {
+                    val id = key.removePrefix(PIN_PROFILE_PREFIX)
+                    if (id !in wanted) wanted[id] = null
+                }
+            }
+        }
+        var failed = false
+        wanted.forEach { (id, old) ->
+            val current = com.kennyb1201.kbstream.data.security.PinVault
+                .profileHash(context, id)
+            if (current == old) return@forEach
+            val restored = if (old == null) {
+                com.kennyb1201.kbstream.data.security.PinVault
+                    .clearProfileHash(context, id)
+            } else {
+                com.kennyb1201.kbstream.data.security.PinVault
+                    .setProfileHash(context, id, old)
+            }
+            if (!restored) failed = true
+        }
+        if (failed) {
+            android.util.Log.w("BackupManager", "restore rollback could not restore every PIN")
+            throw IllegalStateException("restore rollback PIN state could not be restored")
+        }
     }
 
     private suspend fun applyRestoreWrites(context: Context, plan: Plan): String {
