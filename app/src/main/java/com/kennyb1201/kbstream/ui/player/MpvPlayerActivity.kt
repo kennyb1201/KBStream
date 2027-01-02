@@ -1496,27 +1496,34 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
     private fun claimTuneLease(url: String) {
         tuneLease?.release()
-        tuneLease = if (isLiveContent && url.isNotBlank()) {
+        val lease = if (isLiveContent && url.isNotBlank()) {
             val previewHeld = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
                 .activeRole(url) == com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Role.PREVIEW
             com.kennyb1201.kbstream.data.reporting.LivePlaybackDiagnostics
                 .notePreviewAtTune(previewHeld)
-            val gate = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
-            val playerSurface = surface
-            val lease = gate.claimTune(url)
-            if (lease != null) {
-                gate.armSupersede(lease) {
-                    val stop = Runnable { runCatching { playerSurface?.stopPlayback() } }
-                    if (Looper.myLooper() == Looper.getMainLooper()) {
-                        stop.run()
-                    } else {
-                        handler.post(stop)
-                    }
-                }
-            }
-            lease
+            com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared.claimTune(url)
         } else {
             null
+        }
+        tuneLease = lease
+        // B5: arm only against the built surface/view. onCreate claims before
+        // bindViews creates the view, so binding re-arms the lease below.
+        if (lease != null) armTuneLeaseFor(lease, surface)
+    }
+
+    private fun armTuneLeaseFor(
+        lease: com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.Lease,
+        view: MpvPlayerView?
+    ) {
+        if (view == null) return
+        val gate = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
+        gate.armSupersede(lease) {
+            val stop = Runnable { runCatching { view.stopPlayback() } }
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                stop.run()
+            } else {
+                handler.post(stop)
+            }
         }
     }
 
@@ -1859,6 +1866,7 @@ class MpvPlayerActivity : ComponentActivity(), PlayerChromeHost {
 
         val view = findViewById<MpvPlayerView>(R.id.mpv_surface)
         surface = view
+        tuneLease?.let { armTuneLeaseFor(it, view) }
         observeSyncedAudioNightMode()
         observeSyncedAudioNightStrength()
         observeSyncedVisualNight()

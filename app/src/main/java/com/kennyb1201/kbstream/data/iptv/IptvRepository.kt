@@ -720,6 +720,15 @@ class IptvRepository(
                 )
                 return@withContext cached.copy(shrinkGuardKeptLive = true)
             }
+            // B5: a guarded body must NOT fall through to the accepted path when
+            // the cache could not be reconstructed; registering the suspicious
+            // parse or overwriting the store would defeat the guard.
+            Log.w(
+                TAG,
+                "PLAYLIST SHRINK GUARD no cached body source=${Redaction.url(normalizedUrl)} " +
+                    "cachedChannels=$cachedCount parsedChannels=${playlist.channels.size}"
+            )
+            return@withContext playlist.copy(shrinkGuardKeptLive = true)
         }
 
         // B2/B3: only an accepted lineup may register/persist its provider
@@ -3447,10 +3456,18 @@ class IptvRepository(
         if (channels.isEmpty()) {
             null
         } else {
+            // B5: cached rows do not carry max_connections. Reattach the durable
+            // per-host cap so cached.registerProviderLimits() is not a no-op
+            // after a 304 or cold process read.
+            LiveStreamCapStore.attach(appContext)
+            val reconstructed = channels.map { channel ->
+                val cap = liveStreamHostKey(channel.streamUrl)?.let(LiveStreamCapStore::read)
+                if (cap != null) channel.copy(maxConnections = cap) else channel
+            }
             IptvPlaylist(
                 name = playlistName,
                 sourceUrl = normalizedUrl,
-                channels = channels
+                channels = reconstructed
             )
         }
     }

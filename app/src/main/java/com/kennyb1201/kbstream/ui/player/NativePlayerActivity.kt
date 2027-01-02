@@ -1736,22 +1736,47 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         liveChannelPrefetch.release()
         tuneLease?.release()
         tuneLease = if (isLiveChannel) {
-            val gate = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
-            val activePlayer = exoPlayer
-            val lease = gate.claimTune(url)
-            if (lease != null) {
-                gate.armSupersede(lease) {
-                    val stop = Runnable { runCatching { activePlayer?.stop() } }
-                    if (Looper.myLooper() == Looper.getMainLooper()) {
-                        stop.run()
-                    } else {
-                        handler.post(stop)
-                    }
-                }
-            }
-            lease
+            com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared.claimTune(url)
         } else {
             null
+        }
+    }
+
+    /**
+     * B5: arm a claimed tune lease on the BUILT player. Arming in
+     * [claimTuneLease] captured the player that existed before [createPlayer]
+     * rebuilt it (null on first build), so a supersede stopped the stale player
+     * and let the new one prepare anyway. Re-arming here also runs immediately
+     * when the lease was already superseded while the player was being built.
+     */
+    private fun armTuneLeaseFor(player: ExoPlayer) {
+        val lease = tuneLease ?: return
+        val gate = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
+        gate.armSupersede(lease) {
+            val stop = Runnable { runCatching { player.stop() } }
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                stop.run()
+            } else {
+                handler.post(stop)
+            }
+        }
+    }
+
+    private fun prepareBuiltPlayer(player: ExoPlayer) {
+        armTuneLeaseFor(player)
+        val gate = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
+        val lease = tuneLease
+        if (lease != null && !gate.isLeaseActive(lease)) {
+            runCatching { player.stop() }
+            return
+        }
+        playerView.post {
+            val current = tuneLease
+            if (current != null && !gate.isLeaseActive(current)) {
+                runCatching { player.stop() }
+            } else {
+                player.prepare()
+            }
         }
     }
 
@@ -9108,7 +9133,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     P5ColorShader.setPixelAspect(size.pixelWidthHeightRatio)
                     p5VideoGlesView.setPixelAspect(size.pixelWidthHeightRatio)
                 }
-                playerView.post { player.prepare() }
+                prepareBuiltPlayer(player)
             } else {
                 // Apply the surface type BEFORE attaching the player: the
                 // black-video watchdog's TextureView fallback swaps the
@@ -9125,7 +9150,7 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
                     fallbackTextureView?.let { player.setVideoTextureView(it) }
                 }
                 applyAspectMode(resizeModeIndex)
-                playerView.post { player.prepare() }
+                prepareBuiltPlayer(player)
             }
 
             mediaSession?.release()
@@ -22353,6 +22378,16 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         subtitleArmedByAutoPick = false
         bitmapRePickAttempted = false
         subtitleCueHandler = SubtitleCueHandler().also { player.addListener(it) }
+        // B5: re-arm the newly claimed live lease on this built player before
+        // prepare; if a newer tune already superseded it, stop and do not start
+        // the stale channel.
+        armTuneLeaseFor(player)
+        val gate = com.kennyb1201.kbstream.data.iptv.LiveStreamConnectionGate.shared
+        val lease = tuneLease
+        if (lease != null && !gate.isLeaseActive(lease)) {
+            runCatching { player.stop() }
+            return
+        }
         // The same MediaItem createPlayer() would have built for this URL,
         // handed to the running player. prepare() restarts the load; the Surface
         // is already attached, so there is no re-attach and no settle.

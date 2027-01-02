@@ -17,6 +17,15 @@ import java.util.concurrent.atomic.AtomicLong
  * clear the newer one. Best-effort coalescing, never a correctness gate: an
  * explicit tune always proceeds.
  */
+internal fun liveStreamHostKey(url: String): String? {
+    val trimmed = url.trim()
+    if (trimmed.isEmpty()) return null
+    val uri = runCatching { URI(trimmed) }.getOrNull() ?: return null
+    val host = uri.host?.trim()?.lowercase(Locale.US)?.takeIf { it.isNotEmpty() } ?: return null
+    val port = if (uri.port > 0) uri.port else -1
+    return if (port > 0) "$host:$port" else host
+}
+
 internal class LiveStreamConnectionGate(
     /**
      * Provider `max_connections` for one stream host. Default is one: the
@@ -91,12 +100,19 @@ internal class LiveStreamConnectionGate(
         }
     }
 
-    /** B3: seed the gate from caps persisted by an earlier process. */
+    /**
+     * B3/B5: seed the gate from caps persisted by an earlier process. A host
+     * already declared in this process keeps the stricter minimum, so restoring
+     * an older looser cap cannot widen a sibling playlist's active limit.
+     */
     fun restoreProviderMaxConnections(caps: Map<String, Int>) {
         if (caps.isEmpty()) return
         synchronized(lock) {
             caps.forEach { (host, cap) ->
-                declaredProviderLimits[host] = cap.coerceAtLeast(1)
+                val restored = cap.coerceAtLeast(1)
+                val existing = declaredProviderLimits[host]
+                declaredProviderLimits[host] =
+                    if (existing != null && existing > 0) minOf(existing, restored) else restored
             }
         }
     }
@@ -260,14 +276,7 @@ internal class LiveStreamConnectionGate(
     }
 
     /** Host key for a stream URL; null for a URL with no parseable host. */
-    fun hostKey(url: String): String? {
-        val trimmed = url.trim()
-        if (trimmed.isEmpty()) return null
-        val uri = runCatching { URI(trimmed) }.getOrNull() ?: return null
-        val host = uri.host?.trim()?.lowercase(Locale.US)?.takeIf { it.isNotEmpty() } ?: return null
-        val port = if (uri.port > 0) uri.port else -1
-        return if (port > 0) "$host:$port" else host
-    }
+    fun hostKey(url: String): String? = liveStreamHostKey(url)
 
     companion object {
         private const val MAX_SUPERSEDED_TOMBSTONES = 64

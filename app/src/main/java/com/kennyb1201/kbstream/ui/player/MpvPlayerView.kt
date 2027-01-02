@@ -720,6 +720,9 @@ class MpvPlayerView @JvmOverloads constructor(
      */
     fun stopPlayback() {
         if (!initialized) return
+        // B5: a load that was waiting for a surface must not start afterwards
+        // against the stopped/handed-off engine.
+        pendingLoad = null
         stoppingDeliberately = true
         runCatching { MpvBackend.command("stop") }
             .onFailure {
@@ -740,6 +743,7 @@ class MpvPlayerView @JvmOverloads constructor(
     fun release() {
         if (released) return
         released = true
+        pendingLoad = null
         // The reference player's destroy() order: stop the surface callbacks
         // FIRST, so no attach can arrive against an mpv instance that is about
         // to be destroyed.
