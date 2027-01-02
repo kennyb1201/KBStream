@@ -177,6 +177,21 @@ internal object SubtitleOverlayStyle {
     }
 
     /**
+     * Styled bitmap height: the untouched clean default leaves authored bitmap
+     * pixels alone; only an explicit viewer size applies the shrink-only rule.
+     */
+    fun bitmapScaleForStyle(
+        sizeIndex: Int,
+        viewHeightPx: Int,
+        scaledDensity: Float,
+        sizeIsDefault: Boolean
+    ): Float = if (sizeIsDefault) {
+        1f
+    } else {
+        bitmapScaleForSize(sizeIndex, viewHeightPx, scaledDensity)
+    }
+
+    /**
      * The text-cue steps of the MAIN player, in sp - `renderText`'s own list.
      *
      * One list, two engines: the MPV engine's regular subtitles are sized from
@@ -278,8 +293,24 @@ internal object SubtitleOverlayStyle {
             .toDouble()
     }
 
-    /** MPV `sub-scale` for bitmap subtitles at a size index (>1 only for XL). */
+    /**
+     * MPV `sub-scale` for bitmap subtitles: the SAME shrink-only rule as Exo's
+     * [bitmapScaleForSize], so one size setting cannot mean two heights. The
+     * one-argument form is only the unmeasured fallback.
+     */
     fun mpvBitmapScaleForSize(sizeIndex: Int): Double = scaleForSize(sizeIndex).toDouble()
+
+    fun mpvBitmapScaleForSize(
+        sizeIndex: Int,
+        windowHeightPx: Int,
+        scaledDensity: Float,
+        sizeIsDefault: Boolean = false
+    ): Double = bitmapScaleForStyle(
+        sizeIndex = sizeIndex,
+        viewHeightPx = windowHeightPx,
+        scaledDensity = scaledDensity,
+        sizeIsDefault = sizeIsDefault
+    ).toDouble()
 
     /** Text colour with [opacityPercent] applied (0..100), preserving RGB. */
     fun applyOpacity(color: Int, opacityPercent: Int): Int {

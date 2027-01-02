@@ -4244,7 +4244,8 @@ private fun SubtitlesPaneMobile() {
             edge = edge,
             opacity = opacity,
             typeface = typeface,
-            focusable = true
+            focusable = true,
+            sizeIsDefault = !AppPreferences.hasExplicitSubtitleSize(context)
         )
         Text(
             text = stringResource(R.string.player_sub_styled_note),

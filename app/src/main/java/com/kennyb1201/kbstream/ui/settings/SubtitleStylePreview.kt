@@ -95,7 +95,8 @@ internal fun SubtitleStylePreview(
     opacity: Int,
     typeface: Int,
     modifier: Modifier = Modifier,
-    focusable: Boolean = false
+    focusable: Boolean = false,
+    sizeIsDefault: Boolean = true
 ) {
     val sample = stringResource(R.string.settings_subtitle_preview_sample)
     val label = stringResource(R.string.settings_subtitle_preview)
@@ -126,13 +127,16 @@ internal fun SubtitleStylePreview(
     // fixed thumbnail-only font size. Explicit size choices still scale it.
     val density = LocalDensity.current
     val fontSize = with(density) {
-        (frameHeight.toPx() * SubtitleOverlayStyle.DEFAULT_TEXT_SIZE_FRACTION *
-            SubtitleOverlayStyle.scaleForSize(size)).toSp()
+        if (sizeIsDefault) {
+            (frameHeight.toPx() * SubtitleOverlayStyle.DEFAULT_TEXT_SIZE_FRACTION).toSp()
+        } else {
+            SubtitleOverlayStyle.exoTextSp(size).sp
+        }
     }
     val fontWeight = if (typeface == SubtitleOverlayStyle.DEFAULT_TYPEFACE) {
         FontWeight.Bold
     } else {
-        FontWeight.Medium
+        FontWeight.Normal
     }
     val alignment = when (position) {
         SubtitleOverlayStyle.POSITION_HIGH -> Alignment.TopCenter

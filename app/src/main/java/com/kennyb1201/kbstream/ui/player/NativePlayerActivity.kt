@@ -14452,14 +14452,36 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
      */
     private fun applyExoCaptionStyle() {
         val view = playerView.subtitleView ?: return
+        val style = subtitleStyleSnapshot
+        val background = when (style.background) {
+            1 -> 0x80000000.toInt()
+            2 -> 0xE5000000.toInt()
+            3 -> 0xB3000000.toInt()
+            else -> android.graphics.Color.TRANSPARENT
+        }
+        val edgeType = when (style.edge) {
+            SubtitleOverlayStyle.EDGE_OUTLINE -> CaptionStyleCompat.EDGE_TYPE_OUTLINE
+            SubtitleOverlayStyle.EDGE_SHADOW -> CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW
+            else -> CaptionStyleCompat.EDGE_TYPE_NONE
+        }
+        val edgeColor = when (style.edge) {
+            SubtitleOverlayStyle.EDGE_OUTLINE -> SubtitleOverlayStyle.OUTLINE_COLOR
+            SubtitleOverlayStyle.EDGE_SHADOW -> SubtitleOverlayStyle.SOFT_SHADOW_COLOR
+            else -> android.graphics.Color.TRANSPARENT
+        }
+        val typeface = when (style.typeface) {
+            1 -> android.graphics.Typeface.SERIF
+            2 -> android.graphics.Typeface.MONOSPACE
+            else -> android.graphics.Typeface.DEFAULT_BOLD
+        }
         view.setStyle(
             CaptionStyleCompat(
-                SubtitleOverlayStyle.DEFAULT_COLOR,
+                SubtitleOverlayStyle.applyOpacity(style.color, style.opacity),
+                background,
                 android.graphics.Color.TRANSPARENT,
-                android.graphics.Color.TRANSPARENT,
-                CaptionStyleCompat.EDGE_TYPE_OUTLINE,
-                SubtitleOverlayStyle.OUTLINE_COLOR,
-                android.graphics.Typeface.DEFAULT_BOLD
+                edgeType,
+                edgeColor,
+                typeface
             )
         )
     }
@@ -15117,7 +15139,8 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
             val size = bitmapGeometry.scaleFor(
                 sizeIndex = style.size,
                 scaledDensity = resources.displayMetrics.scaledDensity,
-                viewHeightPx = surfaceHeightPx
+                viewHeightPx = surfaceHeightPx,
+                sizeIsDefault = style.sizeIsDefault
             )
             val lift = SubtitleOverlayStyle.liftPxForPosition(
                 style.position,
@@ -15700,9 +15723,9 @@ class NativePlayerActivity : ComponentActivity(), PlayerChromeHost {
         // user dropped into the app's own folder, which fontconfig cannot see.
         val configPath = AssSubtitleRenderer.installFontConfig(assets, filesDir)
         val fonts = AssSubtitleSource.collectFonts(listOf(File(filesDir, ASS_FONT_DIR)))
-        val style = subtitleStyleSnapshot
-        val styled = AssSubtitleSource.applyViewerStyle(content, style.size, style.position)
-        return renderer.load(styled, fonts, configPath, cacheDir.absolutePath)
+        // ASS/SSA is loaded as authored: no style rewriting and no forced
+        // override, on this engine or MPV.
+        return renderer.load(content, fonts, configPath, cacheDir.absolutePath)
     }
 
     /**

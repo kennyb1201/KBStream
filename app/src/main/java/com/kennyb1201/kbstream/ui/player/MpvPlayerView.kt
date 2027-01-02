@@ -1680,15 +1680,21 @@ class MpvPlayerView @JvmOverloads constructor(
             3 -> styleOption("sub-back-color", "#B3000000")
             else -> styleOption("sub-back-color", "#00000000")
         }
-        // MPV bitmap scale (Batch I1): the old fence forbade sub-scale so PGS
-        // ignored the size setting. Apply it to bitmap tracks only; text is
-        // already sized by sub-font-size and must not be doubled.
+        // MPV bitmap scale: same shrink-only fraction rule as Exo, and the
+        // untouched clean default keeps authored bitmap pixels (scale 1).
         val bitmapSelected = subtitleTracks().firstOrNull { it.selected }
             ?.let { track -> isBitmapCodec(track) } == true
+        val surfaceHeight = windowHeightPx.takeIf { it > 0 }
+            ?: resources.displayMetrics.heightPixels
         styleOption(
             "sub-scale",
             if (bitmapSelected) {
-                SubtitleOverlayStyle.mpvBitmapScaleForSize(size).toString()
+                SubtitleOverlayStyle.mpvBitmapScaleForSize(
+                    size,
+                    surfaceHeight,
+                    resources.displayMetrics.scaledDensity,
+                    sizeIsDefault
+                ).toString()
             } else {
                 "1"
             }
@@ -1744,6 +1750,19 @@ class MpvPlayerView @JvmOverloads constructor(
             SubtitleOverlayStyle.mpvFontSize(subtitleSize, pixelsPerSp, windowHeight)
         }
         styleOption("sub-font-size", font.toString())
+        val bitmapSelected = subtitleTracks().firstOrNull { it.selected }
+            ?.let { track -> isBitmapCodec(track) } == true
+        if (bitmapSelected) {
+            styleOption(
+                "sub-scale",
+                SubtitleOverlayStyle.mpvBitmapScaleForSize(
+                    subtitleSize,
+                    windowHeight,
+                    pixelsPerSp,
+                    subtitleSizeIsDefault
+                ).toString()
+            )
+        }
     }
 
     /**
@@ -2089,12 +2108,10 @@ class MpvPlayerView @JvmOverloads constructor(
             runCatching { MpvBackend.setOptionString("sub-filter-sdh", "yes") }
         }
 
-        // Batch I1: viewer style controls reach ASS/SSA too. `force` lets the
-        // shared --sub-* size/position/colour/edge options apply to ASS script
-        // styles (the old authored-exact `no` fence is revisited), and Exo's
-        // libass overlay rewrites the same style lines through
-        // AssSubtitleSource.applyViewerStyle so both engines answer one rule.
-        MpvBackend.setOptionString("sub-ass-override", "force")
+        // ASS/SSA typesetting stays authored-exact on both engines: no forced
+        // override and no flattened script rewrite. Viewer controls style
+        // regular text and bitmap subtitles only.
+        MpvBackend.setOptionString("sub-ass-override", "no")
         // Complex text shaping (HarfBuzz) for Arabic, Indic, and other complex
         // scripts — the default when libass is built with HarfBuzz, pinned so a
         // build without it fails loudly at the option check instead of silently

@@ -46,13 +46,15 @@ internal class BitmapCueGeometry {
     fun scaleFor(
         sizeIndex: Int,
         scaledDensity: Float,
-        viewHeightPx: Int
+        viewHeightPx: Int,
+        sizeIsDefault: Boolean = false
     ): Float {
         if (!shown) return 1f
-        return SubtitleOverlayStyle.bitmapScaleForSize(
+        return SubtitleOverlayStyle.bitmapScaleForStyle(
             sizeIndex = sizeIndex,
             viewHeightPx = viewHeightPx,
-            scaledDensity = scaledDensity
+            scaledDensity = scaledDensity,
+            sizeIsDefault = sizeIsDefault
         )
     }
 }

@@ -6670,7 +6670,8 @@ fun SettingsScreen(
                     edge = subtitleEdge,
                     opacity = subtitleOpacity,
                     typeface = subtitleTypeface,
-                    focusable = true
+                    focusable = true,
+                    sizeIsDefault = !AppPreferences.hasExplicitSubtitleSize(context)
                 )
 
                 Spacer(modifier = Modifier.height(2.dp))

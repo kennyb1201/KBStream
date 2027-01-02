@@ -175,7 +175,11 @@ class MpvSubtitleSizeContractTest {
             appearanceFamily.contains("sub-scale")
         )
         assertTrue(
-            "viewer style controls reach ASS instead of staying authored-exact",
+            "ASS stays authored-exact on MPV (no forced override)",
+            view.contains("MpvBackend.setOptionString(\"sub-ass-override\", \"no\")")
+        )
+        assertFalse(
+            "no forced ASS override",
             view.contains("MpvBackend.setOptionString(\"sub-ass-override\", \"force\")")
         )
     }

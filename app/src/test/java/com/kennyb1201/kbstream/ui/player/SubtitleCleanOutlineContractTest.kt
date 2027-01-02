@@ -102,7 +102,8 @@ class SubtitleCleanOutlineContractTest {
         assertTrue(mpv.contains("styleOption(\"sub-align-x\", \"center\")"))
         assertTrue(mpv.contains("styleOption(\"sub-align-y\", \"bottom\")"))
         assertTrue(mpv.contains("\"sub-back-color\", \"#00000000\""))
-        assertTrue("existing ASS override behaviour stays", mpv.contains("MpvBackend.setOptionString(\"sub-ass-override\", \"force\")"))
+        assertTrue("ASS stays authored-exact on MPV", mpv.contains("MpvBackend.setOptionString(\"sub-ass-override\", \"no\")"))
+        assertFalse("MPV must not force subtitle style over ASS", mpv.contains("setOptionString(\"sub-ass-override\", \"force\")"))
         assertFalse("the old thick outline must be gone", mpv.contains("styleOption(\"sub-border-size\", \"3\")"))
     }
 

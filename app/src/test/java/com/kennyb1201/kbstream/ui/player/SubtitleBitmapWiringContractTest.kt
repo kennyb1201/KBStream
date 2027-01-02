@@ -101,9 +101,13 @@ class SubtitleBitmapWiringContractTest {
             "the ASS overlay resets whole-frame transforms so authored placement is kept",
             ass.contains("view.scaleX = 1f") && ass.contains("view.translationY = 0f")
         )
-        assertTrue(
-            "the viewer's style reaches the ASS script through the shared style rule",
+        assertFalse(
+            "the ASS script is loaded authored-exact with no style rewrite",
             activity.contains("AssSubtitleSource.applyViewerStyle(content, style.size, style.position)")
+        )
+        assertTrue(
+            "the renderer loads the original authored content",
+            activity.contains("renderer.load(content, fonts, configPath, cacheDir.absolutePath)")
         )
         assertFalse("the ASS overlay must not adopt the bitmap rule", ass.contains("bitmapScaleForSize("))
     }

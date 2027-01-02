@@ -35,15 +35,15 @@ class MpvLibassAndCodecCoverageContractTest {
     private val view: String by lazy { read(MPV_VIEW) }
 
     @Test
-    fun `ASS tracks follow the viewer's style controls (Batch I1)`() {
+    fun `ASS tracks stay authored-exact (regression fix E)`() {
         assertTrue(
-            "sub-ass-override must be explicitly `force` so the viewer's size/position " +
-                "controls reach ASS scripts on both engines",
-            view.contains("MpvBackend.setOptionString(\"sub-ass-override\", \"force\")")
+            "sub-ass-override must be explicitly `no` so an ASS script keeps its " +
+                "authored typesetting exactly",
+            view.contains("MpvBackend.setOptionString(\"sub-ass-override\", \"no\")")
         )
         assertFalse(
-            "the old author-faithful no-override fence must be gone",
-            view.contains("MpvBackend.setOptionString(\"sub-ass-override\", \"no\")")
+            "MPV must not force viewer style over authored ASS",
+            view.contains("MpvBackend.setOptionString(\"sub-ass-override\", \"force\")")
         )
     }
 
