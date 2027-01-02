@@ -155,7 +155,7 @@ class AutoplayChainContractTest {
         )
         assertTrue(
             "Batch A: a snapshot miss goes straight to cached-only create-first, no mylist walk",
-            torbox.contains("createFirstTorrent(context, apiKey, hash, story)") &&
+            torbox.contains("createFirstTorrent(context, apiKey, hash, story, profileId)") &&
                 !torbox.substringAfter("private suspend fun knownTorrent(")
                     .substringBefore("/**\n     * The account's entry for [hash] as the cloud snapshot")
                     .contains("findInAccount(apiKey, hash)")

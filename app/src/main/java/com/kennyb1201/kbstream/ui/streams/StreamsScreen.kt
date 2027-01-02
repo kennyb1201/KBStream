@@ -1766,9 +1766,21 @@ fun StreamsScreen(
                                     identity,
                                     cachedOnly = false
                                 )
-                                landed = write is com.kennyb1201.kbstream.data.debrid.TorBoxWriteResult.Ok ||
-                                    (write is com.kennyb1201.kbstream.data.debrid.TorBoxWriteResult.Refused &&
-                                        write.code == "ALREADY_PRESENT")
+                                landed = when (write) {
+                                    is com.kennyb1201.kbstream.data.debrid.TorBoxWriteResult.Ok -> true
+                                    is com.kennyb1201.kbstream.data.debrid.TorBoxWriteResult.Refused ->
+                                        write.code == "ALREADY_PRESENT"
+                                    com.kennyb1201.kbstream.data.debrid.TorBoxWriteResult.Unknown -> {
+                                        // C3: the create core already bounded-rechecked and
+                                        // stayed Unknown. Re-check once more under the
+                                        // pinned identity; null stays fail-closed.
+                                        TorBoxClient.recheckTorrentPresence(
+                                            context,
+                                            offer.stream.infoHash.orEmpty(),
+                                            identity
+                                        ) != null
+                                    }
+                                }
                                 if (!landed) return@withTimeoutOrNull false
                                 // Consent was already spent on the explicit add; resolving
                                 // again must hydrate/read, never create a second time (C2).

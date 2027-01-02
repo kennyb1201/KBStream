@@ -11,6 +11,7 @@ import com.kennyb1201.kbstream.data.reporting.TorBoxTrace
 import com.kennyb1201.kbstream.data.runCatchingCancellable
 import com.kennyb1201.kbstream.data.settings.AppPreferences
 import com.kennyb1201.kbstream.data.sync.ProfileManager
+import com.kennyb1201.kbstream.data.sync.ProfileStorage
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -1683,16 +1684,25 @@ internal object TorBoxClient {
                             // The server may have accepted before failing: the
                             // outcome is Unknown; drop held lists and re-check
                             // presence so the landed item is named instead of
-                            // inviting a second duplicate submit.
+                            // inviting a second duplicate submit. A miss stays
+                            // fail-closed Unknown, never a pretend failure/ok.
                             TorBoxCloudCache.invalidate()
-                            recheckWebPresence(context, clean)
-                            TorBoxWriteResult.Unknown
+                            val landed = recheckWebPresence(context, clean, identity)
+                            if (landed != null) {
+                                TorBoxWriteResult.Refused(
+                                    "ALREADY_PRESENT",
+                                    existingName = landed.name,
+                                    existingId = landed.id
+                                )
+                            } else {
+                                TorBoxWriteResult.Unknown
+                            }
                         } else {
                             val rawCode = TorBoxResolve.errorCodeOf(text)
                                 ?: "HTTP ${response.code}"
                             Log.w(TAG, "createwebdownload HTTP ${response.code}")
                             if (rawCode == "DUPLICATE_ITEM" || rawCode == "ALREADY_PRESENT") {
-                                val existing = recheckWebPresence(context, clean)
+                                val existing = recheckWebPresence(context, clean, identity)
                                 TorBoxWriteResult.Refused(
                                     "ALREADY_PRESENT",
                                     existingName = existing?.name,
@@ -1704,8 +1714,16 @@ internal object TorBoxClient {
                         }
                     } else if (!parseEnvelopeSuccess(text)) {
                         TorBoxCloudCache.invalidate()
-                        recheckWebPresence(context, clean)
-                        TorBoxWriteResult.Unknown
+                        val landed = recheckWebPresence(context, clean, identity)
+                        if (landed != null) {
+                            TorBoxWriteResult.Refused(
+                                "ALREADY_PRESENT",
+                                existingName = landed.name,
+                                existingId = landed.id
+                            )
+                        } else {
+                            TorBoxWriteResult.Unknown
+                        }
                     } else {
                         TorBoxCloudCache.invalidate()
                         TorBoxWriteResult.Ok
@@ -1715,14 +1733,29 @@ internal object TorBoxClient {
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 Log.w(TAG, "createwebdownload failed: ${error.javaClass.simpleName}")
                 TorBoxCloudCache.invalidate()
-                recheckWebPresence(context, clean)
-                TorBoxWriteResult.Unknown
+                val landed = recheckWebPresence(context, clean, identity)
+                if (landed != null) {
+                    TorBoxWriteResult.Refused(
+                        "ALREADY_PRESENT",
+                        existingName = landed.name,
+                        existingId = landed.id
+                    )
+                } else {
+                    TorBoxWriteResult.Unknown
+                }
             }
         }
 
     /** G3: the account item a possibly-accepted web add landed as, if any. */
-    suspend fun recheckWebPresence(context: Context, link: String): CloudWebDownload? =
+    suspend fun recheckWebPresence(
+        context: Context,
+        link: String,
+        identity: TorBoxWriteIdentity? = null
+    ): CloudWebDownload? =
         withContext(Dispatchers.IO) {
+            if (identity != null &&
+                (!identity.matchesKey(context) || !identity.matchesProfile(context))
+            ) return@withContext null
             cloudWebDownloadsPage(context)?.items?.let { items ->
                 TorBoxWebRules.findExistingWebDownload(items, link)
             }
@@ -1866,9 +1899,6 @@ internal object TorBoxClient {
                 when {
                     !response.isSuccessful && response.code >= 500 -> {
                         TorBoxCloudCache.invalidate()
-                        if (expectedHash != null) {
-                            recheckTorrentPresence(context, expectedHash)
-                        }
                         TorBoxWriteResult.Unknown
                     }
                     !response.isSuccessful -> {
@@ -1876,7 +1906,7 @@ internal object TorBoxClient {
                             ?: if (response.code == 409) "NOT_CACHED" else "HTTP ${response.code}"
                         if (code == "DUPLICATE_ITEM" || code == "ALREADY_PRESENT") {
                             val existing = if (expectedHash != null) {
-                                recheckTorrentPresence(context, expectedHash)
+                                recheckTorrentPresence(context, expectedHash, identity)
                             } else {
                                 null
                             }
@@ -1891,9 +1921,6 @@ internal object TorBoxClient {
                     }
                     !parseEnvelopeSuccess(text) -> {
                         TorBoxCloudCache.invalidate()
-                        if (expectedHash != null) {
-                            recheckTorrentPresence(context, expectedHash)
-                        }
                         TorBoxWriteResult.Unknown
                     }
                     else -> {
@@ -1907,32 +1934,60 @@ internal object TorBoxClient {
             if (error is kotlinx.coroutines.CancellationException) throw error
             Log.w(TAG, "createtorrent failed: ${error.javaClass.simpleName}")
             TorBoxCloudCache.invalidate()
-            if (expectedHash != null) {
-                recheckTorrentPresence(context, expectedHash)
-            }
             TorBoxWriteResult.Unknown
+        }
+        // C3: an Unknown outcome is rechecked ONCE through the bounded hydrate
+        // (8 pages / 8s account walk inside a 12s ceiling). If the owned row
+        // is found, report ALREADY_PRESENT with its id; if not, stay Unknown
+        // (fail-closed) instead of pretending the add failed or inviting a
+        // duplicate create on the next press.
+        var recoveredFromUnknown = false
+        val finalResult = if (expectedHash != null &&
+            result is TorBoxWriteResult.Unknown
+        ) {
+            val found = TorBoxResolve.hydrateExistingTorrent(
+                context, expectedHash, identity.profileId, apiKey
+            )
+            if (found != null) {
+                recoveredFromUnknown = true
+                TorBoxWriteResult.Refused(
+                    "ALREADY_PRESENT",
+                    existingName = found.displayName(),
+                    existingId = found.id
+                )
+            } else {
+                TorBoxWriteResult.Unknown
+            }
+        } else {
+            result
         }
         // C2: hydrate the memo for a created OR already-present torrent, so an
         // accepted offer resolves from the owned account row instead of
-        // creating again in a loop.
-        val hydrateId = when (val done = result) {
+        // creating again in a loop. Profile/key are pinned to the capture that
+        // started the create; a mid-flight switch must not file it elsewhere.
+        val hydrateId = when (val done = finalResult) {
             is TorBoxWriteResult.Ok -> createdId
             is TorBoxWriteResult.Refused ->
                 if (done.code == "ALREADY_PRESENT") done.existingId else null
             else -> null
         }
-        if (expectedHash != null && hydrateId != null) {
-            TorBoxResolve.rememberCreatedTorrent(context, expectedHash, hydrateId)
-        } else if (expectedHash != null &&
-            (result is TorBoxWriteResult.Ok ||
-                (result is TorBoxWriteResult.Refused && result.code == "ALREADY_PRESENT"))
+        if (expectedHash != null && !recoveredFromUnknown && hydrateId != null) {
+            TorBoxResolve.rememberCreatedTorrent(
+                context, expectedHash, hydrateId, identity.profileId, apiKey
+            )
+        } else if (expectedHash != null && !recoveredFromUnknown &&
+            (finalResult is TorBoxWriteResult.Ok ||
+                (finalResult is TorBoxWriteResult.Refused &&
+                    finalResult.code == "ALREADY_PRESENT"))
         ) {
             // C2: the account holds it but the id was not in the snapshot yet.
             // Hydrate from one bounded lookup so the next resolve reads the
             // owned row instead of offering a second add in a loop.
-            TorBoxResolve.hydrateExistingTorrent(context, expectedHash)
+            TorBoxResolve.hydrateExistingTorrent(
+                context, expectedHash, identity.profileId, apiKey
+            )
         }
-        result
+        finalResult
     }
 
     /**
@@ -1941,12 +1996,45 @@ internal object TorBoxClient {
      * account for one hash. A snapshot miss leaves the outcome Unknown/Refused
      * without turning a create into a two-minute walk.
      */
-    suspend fun recheckTorrentPresence(context: Context, hash: String): CloudTorrent? =
+    suspend fun recheckTorrentPresence(
+        context: Context,
+        hash: String,
+        identity: TorBoxWriteIdentity? = null
+    ): CloudTorrent? =
         withContext(Dispatchers.IO) {
+            if (identity != null &&
+                (!identity.matchesKey(context) || !identity.matchesProfile(context))
+            ) return@withContext null
             val apiKey = AppPreferences.getTorboxApiKey(context)
             if (apiKey.isBlank()) return@withContext null
             TorBoxCloudCache.snapshotFor(apiKey)
                 ?.let { rows -> TorBoxWebRules.findExistingTorrent(rows, hash) }
+                ?.let { found ->
+                    CloudTorrent(
+                        id = found.id,
+                        name = found.name,
+                        hash = found.hash,
+                        complete = found.complete,
+                        progress = found.progress,
+                        files = found.files,
+                        size = found.size,
+                        state = found.state,
+                        createdAtMs = found.createdAtMs
+                    )
+                }
+                ?.let { return@withContext it }
+            val profileId = identity?.profileId ?: ProfileStorage.activeProfileId(context)
+            val found = TorBoxResolve.hydrateExistingTorrent(
+                context, hash, profileId, apiKey
+            ) ?: return@withContext null
+            CloudTorrent(
+                id = found.id,
+                name = found.displayName(),
+                hash = hash.trim().lowercase(),
+                complete = true,
+                files = found.files.map { CloudFile(it.id, it.name, it.size) },
+                size = found.files.sumOf { it.size }
+            )
         }
 
     /** `download_state` words that mean the files are ready to stream. */

@@ -101,7 +101,7 @@ class TorBoxFirstTryContractTest {
         )
         assertTrue(
             "create-first is the only cached answer",
-            hashBody.contains("resolve(context, apiKey, stream, hash, story, premint, request, allowCreate)")
+            hashBody.contains("resolve(context, apiKey, stream, hash, story, premint, request, allowCreate, profileId)")
         )
     }
 

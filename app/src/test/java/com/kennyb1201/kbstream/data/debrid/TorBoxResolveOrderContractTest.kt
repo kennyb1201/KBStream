@@ -41,7 +41,7 @@ class TorBoxResolveOrderContractTest {
         val body = knownTorrent()
         val memoHit = body.indexOf("TorBoxResolveMemo.usable(")
         val snapshot = body.indexOf("snapshotTorrent(apiKey, hash)")
-        val create = body.indexOf("createFirstTorrent(context, apiKey, hash, story)")
+        val create = body.indexOf("createFirstTorrent(context, apiKey, hash, story, profileId)")
         assertTrue("the memo is consulted at all", memoHit >= 0)
         assertTrue("a usable memo entry is the first answer", memoHit < snapshot)
         assertTrue("the snapshot saves the download", snapshot < create)
@@ -73,11 +73,12 @@ class TorBoxResolveOrderContractTest {
         val body = resolve()
         assertTrue(
             "a refused link proves the entry dead and drops it",
-            body.contains("forgetMemo(context, apiKey, hash)")
+            body.contains("forgetMemo(context, apiKey, hash, profileId)")
         )
         assertTrue(
             "and the live path runs after it, not instead of it",
-            body.indexOf("forgetMemo(context, apiKey, hash)") < body.indexOf("knownTorrent(context, apiKey, hash, story)")
+            body.indexOf("forgetMemo(context, apiKey, hash, profileId)") <
+                body.indexOf("knownTorrent(context, apiKey, hash, story, allowCreate, profileId)")
         )
         assertFalse(
             "nothing loops back to the memo inside one resolve",
@@ -181,7 +182,7 @@ class TorBoxResolveOrderContractTest {
         )
         assertTrue(
             "create-first is the cached answer",
-            body.contains("resolve(context, apiKey, stream, hash, story, premint, request, allowCreate)")
+            body.contains("resolve(context, apiKey, stream, hash, story, premint, request, allowCreate, profileId)")
         )
     }
 

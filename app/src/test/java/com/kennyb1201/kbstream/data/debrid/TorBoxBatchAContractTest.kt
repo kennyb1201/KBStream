@@ -89,12 +89,12 @@ class TorBoxBatchAContractTest {
             .substringBefore("fun forgetLink(")
         assertTrue(
             "the minted-link memo checks both profile and key fingerprint",
-            remembered.contains("if (entry.profile != ProfileStorage.activeProfileId(context)) return null") &&
+            remembered.contains("if (entry.profile != profileId) return null") &&
                 remembered.contains("if (entry.keyFingerprint != fp) return null")
         )
         assertTrue(
             "the single-flight key carries the key fingerprint too",
-            resolver.contains("return \"\${ProfileStorage.activeProfileId(context).orEmpty()}:\$fp:\$hash:\${fileIdx ?: \"-\"}\" +")
+            resolver.contains("return \"\${profileId.orEmpty()}:\$fp:\$hash:\${fileIdx ?: \"-\"}\" +")
         )
         assertTrue(
             "the link and flight memos drop on key change",

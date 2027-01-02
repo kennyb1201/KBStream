@@ -137,7 +137,14 @@ internal object TorBoxResolve {
     data class TorrentFile(val id: Int, val name: String, val size: Long)
 
     /** A torrent in the account, with the files a play can choose from. */
-    data class Torrent(val id: Long, val files: List<TorrentFile>)
+    data class Torrent(
+        val id: Long,
+        val files: List<TorrentFile>,
+        val name: String = ""
+    ) {
+        /** A user-facing name for an unconfirmed recheck row, never blank when a file exists. */
+        fun displayName(): String = name.ifBlank { files.firstOrNull()?.name.orEmpty() }
+    }
 
     /**
      * What the viewer asked for, threaded through the resolver.
@@ -291,10 +298,32 @@ internal object TorBoxResolve {
         request: TorBoxRequest?
     ): Stream? {
         // Background registration is gated by the account-write setting and
-        // kids profiles may never register torrents (C2).
-        if (!AppPreferences.getTorboxResolveCreate(context)) return null
+        // kids profiles may never register torrents (C2). An OWNED row is
+        // still readable read-only with the setting off; only the create-capable
+        // warm is fenced.
         if (isKidsProfile(context)) return null
+        if (!canWarm(context, stream)) return null
         return prepare(context, stream, request, premint = true, approvedCreate = true).stream
+    }
+
+    /** True when a warm may read [stream] read-only or (setting on) create it. */
+    internal fun canWarm(context: Context, stream: Stream): Boolean {
+        if (isKidsProfile(context)) return false
+        if (AppPreferences.getTorboxResolveCreate(context)) return true
+        return isOwned(context, stream)
+    }
+
+    /** True when the memo or cloud snapshot already names this row in the account. */
+    internal fun isOwned(context: Context, stream: Stream): Boolean {
+        val hash = normalizedHash(stream.infoHash) ?: return false
+        val apiKey = AppPreferences.getTorboxApiKey(context)
+        if (apiKey.isBlank()) return false
+        val now = System.currentTimeMillis()
+        val entry = memoEntry(context, apiKey, hash)
+        if (entry != null &&
+            (TorBoxResolveMemo.usable(entry, now) || TorBoxResolveMemo.fresh(entry, now))
+        ) return true
+        return snapshotTorrent(apiKey, hash) != null
     }
 
     /** Records a race outcome on the resolve line (spec F2/F4). */
@@ -325,8 +354,7 @@ internal object TorBoxResolve {
         stream: Stream,
         request: TorBoxRequest?
     ): Stream? {
-        if (!AppPreferences.getTorboxResolveCreate(context)) return null
-        if (isKidsProfile(context)) return null
+        if (!canWarm(context, stream)) return null
         return withTimeoutOrNull(BACKGROUND_PREPARE_BUDGET_MS) {
             // premint=true keeps a preparer failure from demoting the row's Cached
             // claim before the viewer presses it; approvedCreate=true lets the
@@ -383,6 +411,11 @@ internal object TorBoxResolve {
         premint: Boolean,
         approvedCreate: Boolean = true
     ): PlayableResult = withContext(Dispatchers.IO) {
+            // Pin the profile and key at the START of the resolve. A switch
+            // while the network work is in flight must never file the minted
+            // link, memo entry, or forget under the incoming profile/key.
+            val resolveProfile = ProfileStorage.activeProfileId(context)
+            val resolveApiKey = AppPreferences.getTorboxApiKey(context)
             // A cloud row names a file in the account rather than a hash, and
             // its link is minted from exactly the same `requestdl` call: the
             // row is playable for the same reason a matched one is, with no
@@ -432,7 +465,9 @@ internal object TorBoxResolve {
             // the collection grace. Answering from the memo is the whole point
             // of both - and it is deliberately BELOW the cloud-row branch above:
             // a cloud row names a file, never a hash.
-            val remembered = rememberedLink(context, hash, stream.fileIdx, request)
+            val remembered = rememberedLink(
+                context, hash, stream.fileIdx, request, resolveProfile, resolveApiKey
+            )
             if (remembered != null) {
                 // Batch E: a warm/memoized CDN link can have died since it was
                 // minted. Probe it; if the CDN refuses to open, forget it and
@@ -457,10 +492,15 @@ internal object TorBoxResolve {
                     return@withContext PlayableResult(playable(stream, entry.url), "played", entry.pick)
                 }
                 TorBoxTrace.note("resolve · cached CDN link failed probe, re-minting once fresh link")
-                forgetLink(context, stream, request)
+                forgetLink(context, stream, request, resolveProfile)
             }
-            val joined = flights.run(flightKey(context, hash, stream.fileIdx, request)) {
-                resolveHash(context, stream, hash, request, premint, approvedCreate)
+            val joined = flights.run(
+                flightKey(context, hash, stream.fileIdx, request, resolveProfile, resolveApiKey)
+            ) {
+                resolveHash(
+                    context, stream, hash, request, premint, approvedCreate,
+                    resolveProfile, resolveApiKey
+                )
             }
             if (joined.joined) {
                 val result = joined.value
@@ -500,11 +540,12 @@ internal object TorBoxResolve {
         context: Context,
         hash: String,
         fileIdx: Int?,
-        request: TorBoxRequest?
+        request: TorBoxRequest?,
+        profileId: String? = ProfileStorage.activeProfileId(context),
+        apiKey: String = AppPreferences.getTorboxApiKey(context)
     ): String {
-        val apiKey = AppPreferences.getTorboxApiKey(context)
         val fp = if (apiKey.isBlank()) "" else torboxKeyFingerprint(apiKey)
-        return "${ProfileStorage.activeProfileId(context).orEmpty()}:$fp:$hash:${fileIdx ?: "-"}" +
+        return "${profileId.orEmpty()}:$fp:$hash:${fileIdx ?: "-"}" +
             (episodeKey(request)?.let { ":$it" } ?: "")
     }
 
@@ -528,9 +569,10 @@ internal object TorBoxResolve {
         hash: String,
         request: TorBoxRequest?,
         premint: Boolean,
-        approvedCreate: Boolean = true
+        approvedCreate: Boolean = true,
+        profileId: String? = ProfileStorage.activeProfileId(context),
+        apiKey: String = AppPreferences.getTorboxApiKey(context)
     ): PlayableResult {
-            val apiKey = AppPreferences.getTorboxApiKey(context)
             if (apiKey.isBlank()) return PlayableResult(null, "failed:no-key")
             // Kenny ruling 2027-01-01 (Batch A/B): the create call itself is the
             // cached answer. There is NO checkcached pre-gate in resolve - the
@@ -561,7 +603,7 @@ internal object TorBoxResolve {
             // pressed Back on the "Finding sources" splash, spending the
             // budget for a result nobody will see (spec 2026-12-01, V4).
             val played = runCatchingCancellable {
-                resolve(context, apiKey, stream, hash, story, premint, request, allowCreate)
+                resolve(context, apiKey, stream, hash, story, premint, request, allowCreate, profileId)
             }
                 .onFailure {
                     // Never the key or the hash, and never a raw exception message:
@@ -616,7 +658,9 @@ internal object TorBoxResolve {
         context: Context,
         hash: String,
         fileIdx: Int?,
-        request: TorBoxRequest?
+        request: TorBoxRequest?,
+        profileId: String? = ProfileStorage.activeProfileId(context),
+        apiKey: String = AppPreferences.getTorboxApiKey(context)
     ): LinkAt? {
         val key = linkKey(hash, request)
         val entry = links[key] ?: return null
@@ -624,8 +668,7 @@ internal object TorBoxResolve {
             links.remove(key, entry)
             return null
         }
-        if (entry.profile != ProfileStorage.activeProfileId(context)) return null
-        val apiKey = AppPreferences.getTorboxApiKey(context)
+        if (entry.profile != profileId) return null
         val fp = if (apiKey.isBlank()) "" else torboxKeyFingerprint(apiKey)
         if (entry.keyFingerprint != fp) return null
         if (fileIdx != null && entry.fileIdx != null && fileIdx != entry.fileIdx) return null
@@ -667,19 +710,23 @@ internal object TorBoxResolve {
      * handoff asking the same row would otherwise hit the memo and play a dead
      * link instead of resolving a live one.
      */
-    fun forgetLink(context: Context, stream: Stream, request: TorBoxRequest? = null) {
+    fun forgetLink(
+        context: Context,
+        stream: Stream,
+        request: TorBoxRequest? = null,
+        profileId: String? = ProfileStorage.activeProfileId(context)
+    ) {
         val hash = normalizedHash(stream.infoHash) ?: return
         val keys = if (request != null) {
             listOf(linkKey(hash, request))
         } else {
             links.keys.filter { it == hash || it.startsWith("$hash:") }
         }
-        val profile = ProfileStorage.activeProfileId(context)
         for (key in keys) {
             val entry = links[key] ?: continue
             // Only the entry this profile's own read just proved dead: another
             // profile's live link for the same hash is not this caller's to drop.
-            if (entry.profile == profile) links.remove(key, entry)
+            if (entry.profile == profileId) links.remove(key, entry)
         }
     }
 
@@ -719,7 +766,9 @@ internal object TorBoxResolve {
         url: String,
         premint: Boolean = false,
         request: TorBoxRequest? = null,
-        pick: String? = null
+        pick: String? = null,
+        profileId: String? = ProfileStorage.activeProfileId(context),
+        apiKey: String = AppPreferences.getTorboxApiKey(context)
     ) {
         runCatching {
             val now = System.currentTimeMillis()
@@ -727,11 +776,10 @@ internal object TorBoxResolve {
             if (links.size >= MAX_LINKS) {
                 links.minByOrNull { it.value.atMs }?.key?.let { links.remove(it) }
             }
-            val apiKey = AppPreferences.getTorboxApiKey(context)
             links[linkKey(hash, request)] = LinkAt(
                 url = url,
                 fileIdx = fileIdx,
-                profile = ProfileStorage.activeProfileId(context),
+                profile = profileId,
                 keyFingerprint = if (apiKey.isBlank()) "" else torboxKeyFingerprint(apiKey),
                 atMs = now,
                 premint = premint,
@@ -897,12 +945,13 @@ internal object TorBoxResolve {
         story: ResolveStory,
         premint: Boolean = false,
         request: TorBoxRequest? = null,
-        allowCreate: Boolean = true
+        allowCreate: Boolean = true,
+        profileId: String? = ProfileStorage.activeProfileId(context)
     ): Stream? {
         val startedAt = System.currentTimeMillis()
         val episodeRequest = request?.takeIf { it.isEpisode }
         val scheme = episodeRequest?.let { schemeFor(context, it) } ?: EpisodeScheme.ONE_TO_ONE
-        val memo = memoEntry(context, apiKey, hash)
+        val memo = memoEntry(context, apiKey, hash, profileId)
         val now = System.currentTimeMillis()
         // Named for the paste (spec round 3, F1) before the branch, so a resolve
         // that read the memo and could not use it says `memo=miss` rather than
@@ -946,14 +995,15 @@ internal object TorBoxResolve {
                         // serves. Drop it so the next play starts from the
                         // live path, and let this one fall through to it.
                         Log.w(TAG, "memo link refused: ${TorBoxRedaction.scrub(reasonOf(it))}")
-                        forgetMemo(context, apiKey, hash)
+                        forgetMemo(context, apiKey, hash, profileId)
                         story.dlAttempts = 0
                     }
                     .getOrNull()
                 if (url != null) {
                     rememberLink(
                         context, hash, stream.fileIdx, url, premint,
-                        request = request, pick = picked.verdict
+                        request = request, pick = picked.verdict,
+                        profileId = profileId, apiKey = apiKey
                     )
                     TorBoxTrace.note(playedLinkLine(picked))
                     story.outcome = "played"
@@ -969,13 +1019,13 @@ internal object TorBoxResolve {
             } else {
                 // A viable entry never lists no files (see [TorBoxResolveMemo.usable]).
                 TorBoxTrace.note("resolve · the remembered torrent has no file to play")
-                forgetMemo(context, apiKey, hash)
+                forgetMemo(context, apiKey, hash, profileId)
             }
         }
         story.accountMs += System.currentTimeMillis() - startedAt
 
         val accountStartedAt = System.currentTimeMillis()
-        val torrent = knownTorrent(context, apiKey, hash, story, allowCreate)
+        val torrent = knownTorrent(context, apiKey, hash, story, allowCreate, profileId)
         story.accountMs += System.currentTimeMillis() - accountStartedAt
         if (torrent == null) {
             if (story.outcome == "not-cached") {
@@ -1015,7 +1065,8 @@ internal object TorBoxResolve {
         val url = requestDownloadUrl(apiKey, torrent.id, file.id, story)
         rememberLink(
             context, hash, stream.fileIdx, url, premint,
-            request = request, pick = picked.verdict
+            request = request, pick = picked.verdict,
+            profileId = profileId, apiKey = apiKey
         )
         TorBoxTrace.note(playedLinkLine(picked))
         story.outcome = "played"
@@ -1028,18 +1079,29 @@ internal object TorBoxResolve {
      * Fail-soft: a memo that cannot be read is a spent lookup, never a failed
      * play (see [TorBoxResolveMemoStore]).
      */
-    private fun memoEntry(context: Context, apiKey: String, hash: String): TorBoxResolveMemo.Entry? =
+    private fun memoEntry(
+        context: Context,
+        apiKey: String,
+        hash: String,
+        profileId: String? = ProfileStorage.activeProfileId(context)
+    ): TorBoxResolveMemo.Entry? =
         runCatching {
             TorBoxResolveMemoStore.read(context)[
-                TorBoxResolveMemo.entryKey(apiKey, ProfileStorage.activeProfileId(context), hash)
+                TorBoxResolveMemo.entryKey(apiKey, profileId, hash)
             ]
         }.getOrNull()
 
     /** Remembers what this play learned about [hash]. Never throws. */
-    private fun rememberTorrent(context: Context, apiKey: String, hash: String, torrent: Torrent) {
+    private fun rememberTorrent(
+        context: Context,
+        apiKey: String,
+        hash: String,
+        torrent: Torrent,
+        profileId: String? = ProfileStorage.activeProfileId(context)
+    ) {
         runCatching {
             val now = System.currentTimeMillis()
-            val key = TorBoxResolveMemo.entryKey(apiKey, ProfileStorage.activeProfileId(context), hash)
+            val key = TorBoxResolveMemo.entryKey(apiKey, profileId, hash)
             val entry = TorBoxResolveMemo.Entry(
                 torrentId = torrent.id,
                 atMs = now,
@@ -1055,9 +1117,14 @@ internal object TorBoxResolve {
     }
 
     /** Drops what the memo held for [hash], for the reason the caller found. */
-    private fun forgetMemo(context: Context, apiKey: String, hash: String) {
+    private fun forgetMemo(
+        context: Context,
+        apiKey: String,
+        hash: String,
+        profileId: String? = ProfileStorage.activeProfileId(context)
+    ) {
         runCatching {
-            val key = TorBoxResolveMemo.entryKey(apiKey, ProfileStorage.activeProfileId(context), hash)
+            val key = TorBoxResolveMemo.entryKey(apiKey, profileId, hash)
             TorBoxResolveMemoStore.write(
                 context,
                 TorBoxResolveMemo.forget(TorBoxResolveMemoStore.read(context), key)
@@ -1126,10 +1193,11 @@ internal object TorBoxResolve {
         apiKey: String,
         hash: String,
         story: ResolveStory,
-        allowCreate: Boolean = true
+        allowCreate: Boolean = true,
+        profileId: String? = ProfileStorage.activeProfileId(context)
     ): Torrent? {
         val now = System.currentTimeMillis()
-        val entry = memoEntry(context, apiKey, hash)
+        val entry = memoEntry(context, apiKey, hash, profileId)
         if (entry != null) {
             if (TorBoxResolveMemo.usable(entry, now)) {
                 story.account = "memo"
@@ -1143,12 +1211,12 @@ internal object TorBoxResolve {
                 story.files = "net"
                 val torrent = fetchTorrent(apiKey, entry.torrentId)
                 if (torrent != null && torrent.files.isNotEmpty()) {
-                    rememberTorrent(context, apiKey, hash, torrent)
+                    rememberTorrent(context, apiKey, hash, torrent, profileId)
                     return torrent
                 }
             }
             // Stale, or naming a torrent that no longer lists files.
-            forgetMemo(context, apiKey, hash)
+            forgetMemo(context, apiKey, hash, profileId)
         }
 
         // The account list the library sync / cloud picker already read, when it
@@ -1156,7 +1224,7 @@ internal object TorBoxResolve {
         snapshotTorrent(apiKey, hash)?.let { torrent ->
             story.account = "snapshot"
             story.files = "memo"
-            rememberTorrent(context, apiKey, hash, torrent)
+            rememberTorrent(context, apiKey, hash, torrent, profileId)
             return torrent
         }
 
@@ -1168,7 +1236,7 @@ internal object TorBoxResolve {
             return null
         }
         story.account = "create"
-        return createFirstTorrent(context, apiKey, hash, story)
+        return createFirstTorrent(context, apiKey, hash, story, profileId)
     }
 
     /**
@@ -1186,7 +1254,8 @@ internal object TorBoxResolve {
         context: Context,
         apiKey: String,
         hash: String,
-        story: ResolveStory
+        story: ResolveStory,
+        profileId: String? = ProfileStorage.activeProfileId(context)
     ): Torrent? {
         story.account = "create"
         story.files = "net"
@@ -1200,7 +1269,7 @@ internal object TorBoxResolve {
                 }
                 is CreateFirst.Created -> {
                     TorBoxTrace.note("resolve · cached torrent registered, reading its files")
-                    return fetchAndRememberCreated(context, apiKey, hash, created.id)
+                    return fetchAndRememberCreated(context, apiKey, hash, created.id, profileId)
                 }
                 is CreateFirst.Duplicate -> {
                     TorBoxTrace.note("resolve · the account already held it, reading it back")
@@ -1220,7 +1289,7 @@ internal object TorBoxResolve {
                     } else {
                         fetchTorrent(apiKey, existing.id) ?: existing
                     }
-                    rememberTorrent(context, apiKey, hash, full)
+                    rememberTorrent(context, apiKey, hash, full, profileId)
                     return full
                 }
             }
@@ -1270,19 +1339,20 @@ internal object TorBoxResolve {
         context: Context,
         apiKey: String,
         hash: String,
-        id: Long
+        id: Long,
+        profileId: String? = ProfileStorage.activeProfileId(context)
     ): Torrent {
         var last = Torrent(id, emptyList())
         repeat(TorBoxBackoff.ATTEMPTS) { attempt ->
             val torrent = fetchTorrent(apiKey, id)
             if (torrent != null && torrent.files.isNotEmpty()) {
-                rememberTorrent(context, apiKey, hash, torrent)
+                rememberTorrent(context, apiKey, hash, torrent, profileId)
                 return torrent
             }
             if (torrent != null) last = torrent
             if (attempt < TorBoxBackoff.ATTEMPTS - 1) delay(TorBoxBackoff.delayMs(attempt + 1))
         }
-        rememberTorrent(context, apiKey, hash, last)
+        rememberTorrent(context, apiKey, hash, last, profileId)
         return last
     }
 
@@ -1291,13 +1361,19 @@ internal object TorBoxResolve {
      * the new id is known and its files are hydrated, so accepting an add offer
      * never re-walks the account for the torrent it just created.
      */
-    suspend fun rememberCreatedTorrent(context: Context, hash: String, id: Long) {
+    suspend fun rememberCreatedTorrent(
+        context: Context,
+        hash: String,
+        id: Long,
+        profileId: String? = ProfileStorage.activeProfileId(context),
+        apiKey: String? = null
+    ) {
         val clean = normalizedHash(hash) ?: return
         if (id <= 0L) return
-        val apiKey = AppPreferences.getTorboxApiKey(context)
-        if (apiKey.isBlank()) return
+        val key = apiKey ?: AppPreferences.getTorboxApiKey(context)
+        if (key.isBlank()) return
         runCatchingCancellable {
-            fetchAndRememberCreated(context, apiKey, clean, id)
+            fetchAndRememberCreated(context, key, clean, id, profileId)
         }.getOrNull() ?: return
     }
 
@@ -1306,30 +1382,43 @@ internal object TorBoxResolve {
      * an id. One bounded account lookup finds the owned row; failure is
      * fail-soft, so a create never turns into an unbounded press hang.
      */
-    suspend fun hydrateExistingTorrent(context: Context, hash: String) {
-        val clean = normalizedHash(hash) ?: return
-        val apiKey = AppPreferences.getTorboxApiKey(context)
-        if (apiKey.isBlank()) return
-        runCatchingCancellable {
-            val now = System.currentTimeMillis()
-            memoEntry(context, apiKey, clean)?.let { entry ->
-                if (TorBoxResolveMemo.usable(entry, now)) return@runCatchingCancellable
-            }
-            snapshotTorrent(apiKey, clean)?.let { torrent ->
-                rememberTorrent(context, apiKey, clean, torrent)
-                return@runCatchingCancellable
-            }
-            val found = when (val lookup = findInAccount(apiKey, clean)) {
-                is AccountLookup.Found -> lookup.torrent
-                else -> null
-            } ?: return@runCatchingCancellable
-            val full = if (found.files.isNotEmpty()) {
-                found
-            } else {
-                fetchTorrent(apiKey, found.id) ?: found
-            }
-            rememberTorrent(context, apiKey, clean, full)
-        }.getOrNull() ?: return
+    suspend fun hydrateExistingTorrent(
+        context: Context,
+        hash: String,
+        profileId: String? = ProfileStorage.activeProfileId(context),
+        apiKey: String? = null
+    ): Torrent? {
+        val clean = normalizedHash(hash) ?: return null
+        val key = apiKey ?: AppPreferences.getTorboxApiKey(context)
+        if (key.isBlank()) return null
+        return withTimeoutOrNull(HYDRATE_BUDGET_MS) {
+            runCatchingCancellable {
+                val now = System.currentTimeMillis()
+                memoEntry(context, key, clean, profileId)?.let { entry ->
+                    if (TorBoxResolveMemo.usable(entry, now)) {
+                        return@runCatchingCancellable Torrent(
+                            entry.torrentId,
+                            entry.files.map { TorrentFile(it.id, it.name, it.size) }
+                        )
+                    }
+                }
+                snapshotTorrent(key, clean)?.let { torrent ->
+                    rememberTorrent(context, key, clean, torrent, profileId)
+                    return@runCatchingCancellable torrent
+                }
+                val found = when (val lookup = findInAccount(key, clean)) {
+                    is AccountLookup.Found -> lookup.torrent
+                    else -> null
+                } ?: return@runCatchingCancellable null
+                val full = if (found.files.isNotEmpty()) {
+                    found
+                } else {
+                    fetchTorrent(key, found.id) ?: found
+                }
+                rememberTorrent(context, key, clean, full, profileId)
+                full
+            }.getOrNull()
+        }
     }
 
     /**
@@ -1347,7 +1436,8 @@ internal object TorBoxResolve {
             ?.let { row ->
                 Torrent(
                     id = row.id,
-                    files = row.files.map { TorrentFile(it.id, it.name, it.size) }
+                    files = row.files.map { TorrentFile(it.id, it.name, it.size) },
+                    name = row.name
                 )
             }
     }
@@ -1475,12 +1565,12 @@ internal object TorBoxResolve {
                     val data = root["data"] as? JsonArray
                         ?: return@use AccountLookup.Failure("mylist page=$page malformed-envelope")
                     val rawSize = data.size
-                    val entries = parseTorrentList(body)
+                    val entries = parseTorrentRows(body)
                     entries.forEach { entry ->
-                        if (seen.add(entry.second) &&
-                            TorBoxCloudRules.sameHash(entry.first, wanted)
+                        if (seen.add(entry.id) &&
+                            TorBoxCloudRules.sameHash(entry.hash, wanted)
                         ) {
-                            return@use AccountLookup.Found(Torrent(entry.second, entry.third))
+                            return@use AccountLookup.Found(Torrent(entry.id, entry.files, entry.name))
                         }
                     }
                     if (rawSize < LOOKUP_PAGE_LIMIT) return@use AccountLookup.NotFound
@@ -1520,9 +1610,11 @@ internal object TorBoxResolve {
     private const val LOOKUP_PAGE_LIMIT = 1000
     private const val LOOKUP_MAX_PAGES = 8
     private const val LOOKUP_BUDGET_MS = 8_000L
+    private const val HYDRATE_BUDGET_MS = 12_000L
 
     /** The account entry for one torrent id, for its file list. */
     private suspend fun fetchTorrent(apiKey: String, torrentId: Long): Torrent? {
+        // Parse keeps the torrent's own name for unconfirmed-result messages.
         // bypass_cache so a torrent created a moment ago is visible instead of
         // waiting out TorBox's own cache on this route.
         val request = Request.Builder()
@@ -2121,11 +2213,19 @@ internal object TorBoxResolve {
      * Reads a `mylist` answer for ONE torrent: `data` is documented as an object
      * there, but the generated SDK models it as a list, so both are accepted.
      */
-    fun parseTorrent(body: String): Torrent? = parseTorrentList(body).firstOrNull()
-        ?.let { Torrent(it.second, it.third) }
+    fun parseTorrent(body: String): Torrent? =
+        parseTorrentRows(body).firstOrNull()?.let { row ->
+            Torrent(row.id, row.files, row.name)
+        }
 
-    /** Every torrent in a `mylist` answer, as (hash, id, files). */
-    fun parseTorrentList(body: String): List<Triple<String, Long, List<TorrentFile>>> {
+    private data class TorrentRow(
+        val hash: String,
+        val id: Long,
+        val files: List<TorrentFile>,
+        val name: String
+    )
+
+    private fun parseTorrentRows(body: String): List<TorrentRow> {
         val data = dataOf(body) ?: return emptyList()
         val entries = when (data) {
             is JsonArray -> data
@@ -2137,9 +2237,14 @@ internal object TorBoxResolve {
             val id = (obj["id"] as? JsonPrimitive)?.content?.trim()?.toLongOrNull()
                 ?: return@mapNotNull null
             val hash = (obj["hash"] as? JsonPrimitive)?.content?.trim().orEmpty()
-            Triple(hash, id, parseFiles(obj["files"]))
+            val name = (obj["name"] as? JsonPrimitive)?.content?.trim().orEmpty()
+            TorrentRow(hash, id, parseFiles(obj["files"]), name)
         }
     }
+
+    /** Every torrent in a `mylist` answer, as (hash, id, files). */
+    fun parseTorrentList(body: String): List<Triple<String, Long, List<TorrentFile>>> =
+        parseTorrentRows(body).map { row -> Triple(row.hash, row.id, row.files) }
 
     private fun parseFiles(element: JsonElement?): List<TorrentFile> {
         val array = element as? JsonArray ?: return emptyList()

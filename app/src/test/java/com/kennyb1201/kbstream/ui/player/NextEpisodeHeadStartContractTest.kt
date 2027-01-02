@@ -87,8 +87,9 @@ class NextEpisodeHeadStartContractTest {
     fun `a debrid library gets the link prepared for the handoff`() {
         val headStart = source(HEAD_START)
         assertTrue(
-            "the torrent half must go through the resolver",
-            headStart.contains("TorBoxResolve.playableStream(context, candidate, request)")
+            "the torrent half must go through the resolver with the create gate",
+            headStart.contains("TorBoxResolve.playableStream(") &&
+                headStart.contains("approvedCreate = allowCreate")
         )
         assertTrue(
             "a link that read nothing must be forgotten, not handed on",
@@ -120,9 +121,11 @@ class NextEpisodeHeadStartContractTest {
         // request rather than an extra one against a request budget.
         val resolver = source(TORBOX)
         val remember = resolver.indexOf("rememberLink(")
-        val reuse = resolver.indexOf("rememberedLink(context, hash, stream.fileIdx, request)")
+        val reuse = Regex(
+            "rememberedLink\\(\\s*context, hash, stream.fileIdx, request"
+        ).containsMatchIn(resolver)
         assertTrue("a minted link must be remembered", remember > 0)
-        assertTrue("and answered on the next ask", reuse > 0)
+        assertTrue("and answered on the next ask", reuse)
         assertTrue(
             "the memo must expire - a stashed link is not a permanent one",
             resolver.contains("LINK_TTL_MS")

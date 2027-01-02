@@ -78,12 +78,11 @@ internal object TorBoxPreparer {
         request: TorBoxResolve.TorBoxRequest?
     ): Int {
         // Background registration is gated by the account-write setting and
-        // kids profiles may never register torrents (C2).
-        if (!com.kennyb1201.kbstream.data.settings.AppPreferences
-                .getTorboxResolveCreate(context)
-        ) return 0
+        // kids profiles may never register torrents (C2). Owned rows stay
+        // readable read-only even when the create setting is off.
         if (TorBoxResolve.isKidsProfile(context)) return 0
         val candidates = topCandidates(streams)
+            .filter { TorBoxResolve.canWarm(context, it) }
         if (candidates.isEmpty()) return 0
         val deadline = System.currentTimeMillis() + TOTAL_BUDGET_MS
         val started = candidates.filter { acquire(System.currentTimeMillis()) }
@@ -113,11 +112,9 @@ internal object TorBoxPreparer {
         streams: List<Stream>,
         request: TorBoxResolve.TorBoxRequest?
     ): Stream? {
-        if (!com.kennyb1201.kbstream.data.settings.AppPreferences
-                .getTorboxResolveCreate(context)
-        ) return null
         if (TorBoxResolve.isKidsProfile(context)) return null
-        val top = topCandidates(streams, limit = 1).firstOrNull() ?: return null
+        val top = topCandidates(streams, limit = 1)
+            .firstOrNull { TorBoxResolve.canWarm(context, it) } ?: return null
         if (!acquire(System.currentTimeMillis())) return null
         return withTimeoutOrNull(CANDIDATE_BUDGET_MS) {
             TorBoxResolve.prepareInBackground(context, top, request)

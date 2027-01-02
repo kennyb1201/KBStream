@@ -146,7 +146,8 @@ private fun TorBoxAddMagnetDialogContent(
                                 // account so the landed item can be named.
                                 val landed = TorBoxClient.recheckTorrentPresence(
                                     context,
-                                    hash
+                                    hash,
+                                    identity
                                 )
                                 message = TorBoxWebRules.unconfirmedMessage(landed?.name)
                                 adding = false
@@ -196,7 +197,7 @@ private fun TorBoxAddMagnetDialogContent(
                     }
                     TorBoxWriteResult.Unknown -> {
                         val landed = if (fileHash.isNotBlank()) {
-                            TorBoxClient.recheckTorrentPresence(context, fileHash)
+                            TorBoxClient.recheckTorrentPresence(context, fileHash, identity)
                         } else {
                             null
                         }

@@ -184,12 +184,15 @@ class StreamsDeepDiveContractTest {
             "if (next == null) {"
         )
         // Call-shaped markers (2026-12-10): the memo's name appears in prose in
-        // the function that must NOT read it, and a sentence is not a call.
+        // the function that must NOT read it, and a sentence is not a call. The
+        // loop may read TorBoxResolve.mayCreate (a pure local gate); no cache
+        // lookup or resolver I/O belongs in the grace decision itself.
+        val loopWithoutCreateGate = loop.replace("TorBoxResolve.mayCreate(getApplication(), it)", "")
         listOf("TorBoxResolve", "checkCached", "TorBoxClient.knownCached(").forEach { io ->
             assertFalse(
                 "no I/O in the grace decision - whether a hash is cached is the walk's " +
                     "business, and a round trip here is the cost the grace exists to bound: $io",
-                loop.contains(io) || predicate.contains(io)
+                loopWithoutCreateGate.contains(io) || predicate.contains(io)
             )
         }
         assertFalse(

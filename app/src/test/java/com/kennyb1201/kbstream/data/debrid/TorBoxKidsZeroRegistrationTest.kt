@@ -34,14 +34,16 @@ class TorBoxKidsZeroRegistrationTest {
     fun setUp() {
         com.kennyb1201.kbstream.data.security.SecureTokenStore.allowPlaintextFallback = true
         val profiles = """[{"id":"kid","name":"Kid","avatarIndex":0,"kidsMaxAge":7}]"""
-        context.getSharedPreferences(ProfileManager.PREFS_NAME, Context.MODE_PRIVATE).edit()
+        com.kennyb1201.kbstream.data.settings.prefs.Prefs
+            .file(context, ProfileManager.PREFS_NAME).edit()
             .putString("profiles_json", profiles)
             .putString("active_profile_id", "kid")
             .commit()
-        context.getSharedPreferences(
-            com.kennyb1201.kbstream.ui.onboarding.OnboardingPrefs.STORE_NAME,
-            Context.MODE_PRIVATE
-        ).edit().putBoolean("complete", true).commit()
+        com.kennyb1201.kbstream.data.settings.prefs.Prefs
+            .file(context, com.kennyb1201.kbstream.ui.onboarding.OnboardingPrefs.STORE_NAME).edit()
+            .putBoolean("complete", true)
+            .commit()
+        com.kennyb1201.kbstream.data.security.PinVault.preload(context)
         IdentityPreload.resetForTest()
         IdentityPreload.join(context)
         ProfileManager.init(context)

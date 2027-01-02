@@ -76,7 +76,7 @@ class TorBoxBatchBContractTest {
         val body = resolver.substringAfter("private suspend fun knownTorrent(")
             .substringBefore("/**\n     * The account's entry for [hash] as the cloud snapshot")
         val snapshot = body.indexOf("snapshotTorrent(apiKey, hash)?.let { torrent ->")
-        val create = body.indexOf("createFirstTorrent(context, apiKey, hash, story)")
+        val create = body.indexOf("createFirstTorrent(context, apiKey, hash, story, profileId)")
         assertTrue("the snapshot is tried first", snapshot >= 0)
         assertTrue("a miss falls straight to cached-only create-first", snapshot < create)
         assertTrue(

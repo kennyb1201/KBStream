@@ -149,7 +149,7 @@ private fun TorBoxAddWebDownloadDialogContent(
                     TorBoxWriteResult.Unknown -> {
                         // G3: 5xx/IO after accept may have landed; re-check and
                         // name the item instead of inviting a duplicate.
-                        val landed = TorBoxClient.recheckWebPresence(context, clean)
+                        val landed = TorBoxClient.recheckWebPresence(context, clean, identity)
                         TorBoxDiagnostics.webdl(
                             add = if (landed != null) "unknown-present" else "unknown",
                             hosterMatch = matchFlag

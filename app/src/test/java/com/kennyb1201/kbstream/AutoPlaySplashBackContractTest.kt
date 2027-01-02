@@ -249,8 +249,8 @@ class AutoPlaySplashBackContractTest {
                 "plain runCatching turns the cancel into a failed source, and the " +
                 "walk then spends its budget on rows nobody will see (the hash " +
                 "resolve, the cached prefetch, the cloud mint, the cloud-file " +
-                "mint, both requestdl retry loops and the created-torrent memo)",
-            7,
+                "mint, both requestdl retry loops, the created-torrent memo and the bounded hydrate)",
+            8,
             Regex("runCatchingCancellable \\{").findAll(torbox).count()
         )
         assertTrue(
