@@ -77,9 +77,20 @@ object BackupManager {
     @Volatile
     private var restoreFailureHookForTest: (() -> Unit)? = null
 
+    /** A8 test-only failure point after the DB commit, before deferred effects. */
+    @Volatile
+    private var postCommitFailureHookForTest: (() -> Unit)? = null
+
     internal fun setRestoreFailureForTest(hook: (() -> Unit)?) {
         restoreFailureHookForTest = hook
     }
+
+    internal fun setPostCommitFailureForTest(hook: (() -> Unit)?) {
+        postCommitFailureHookForTest = hook
+    }
+
+    internal fun setRestorePostCommitFailureForTest(hook: (() -> Unit)?) =
+        setPostCommitFailureForTest(hook)
 
     /**
      * Refuse to capture a pre-restore snapshot from an identity or PIN store
@@ -581,11 +592,17 @@ object BackupManager {
         val snapshotText = snapshotForRollback(context, exportDocument(context).text)
         val snapshotFile = snapshotFile(context)
         runCatching { snapshotFile.writeText(snapshotText) }
+        var committed = false
         return@withContext try {
-            applyRestoreWrites(context, plan).also {
+            applyRestoreWrites(context, plan) { committed = true }.also {
                 runCatching { snapshotFile.delete() }
             }
         } catch (failure: Throwable) {
+            // A8 rollback gate: once the DB transaction committed, a deferred
+            // post-commit failure must surface and RETAIN the snapshot for
+            // recoverInterruptedRestore; automatic pre-commit rollback would
+            // also try to undo side effects that already left the process.
+            if (committed) throw failure
             val recovery = runCatching { snapshotFile.readText() }.getOrNull() ?: snapshotText
             val rolledBack = runCatching { restoreSnapshot(context, recovery) }.isSuccess
             if (rolledBack) runCatching { snapshotFile.delete() }
@@ -814,7 +831,11 @@ object BackupManager {
         }
     }
 
-    private suspend fun applyRestoreWrites(context: Context, plan: Plan): String {
+    private suspend fun applyRestoreWrites(
+        context: Context,
+        plan: Plan,
+        onDbCommitted: () -> Unit
+    ): String {
         val db = WatchHistoryDatabase.getInstanceScoped(context)
         val profileId = ProfileManager.activeProfile.value?.id
         // Working set: kept ids/keys from the import plan plus the ids/keys
@@ -844,13 +865,15 @@ object BackupManager {
         }
 
         restorePrefsMap(context, PLAYER_PREFS, plan.parsed.playerPrefs)
-        restoreAddons(context, plan.parsed.addonsJson)
         restoreWatchedOverrides(context, plan.parsed.watchedOverrides)
         val deferredProfileDeletions = mutableListOf<ProfileManager.DeferredDeletions>()
+        // A8: add-ons publish StateFlow listeners and enqueue sync, so neither
+        // the legacy addons blob nor the addons section may run before commit.
         PrefsPayloadApplier.applyRestore(
             context,
             plan.sections,
-            deferredProfileDeletions = deferredProfileDeletions
+            deferredProfileDeletions = deferredProfileDeletions,
+            skipAddons = true
         )
 
         db.withTransaction {
@@ -866,28 +889,24 @@ object BackupManager {
             // rolls back the actual DB write and exercises restore rollback.
             restoreFailureHookForTest?.invoke()
         }
+        onDbCommitted()
         com.kennyb1201.kbstream.data.history.TitleProfileOwnership.clear(context)
 
-        // The restore has committed. Only now run the destructive profile and
-        // sync side effects: a failure before this point must never purge a
-        // profile, record tombstones, or enqueue sync rows for discarded data.
-        runCatching {
-            ProfileManager.applyDeferredDeletions(context, deferredProfileDeletions)
-        }.onFailure {
-            android.util.Log.w("BackupManager", "restore profile deletion effects failed")
-        }
+        // The restore has committed. Only now run the destructive profile,
+        // addon and sync side effects. A8: they are NOT swallowed - a failure
+        // surfaces to apply(), which retains the snapshot because committed is
+        // true, so recoverInterruptedRestore can restore the pre-restore state.
+        postCommitFailureHookForTest?.invoke()
+        restoreDeferredAddons(context, plan)
+        ProfileManager.applyDeferredDeletions(context, deferredProfileDeletions)
         // F5: rows the restore removed are TOMBSTONED before the survivors are
         // enqueued. The local rows are already gone, so without this the next
         // pull (or a sibling's next push) puts them straight back.
         // Durable first (both awaits), then the survivors' enqueues.
-        runCatching {
-            SupabaseSync.deleteHistoryRows(removedIds.toList(), profileId)
-            SupabaseSync.supersedeWatchedMarkers(removedKeys.toList(), profileId)
-            plan.history.forEach { SupabaseSync.enqueueHistory(it, profileId) }
-            plan.watched.forEach { SupabaseSync.enqueueWatched(it, profileId) }
-        }.onFailure {
-            android.util.Log.w("BackupManager", "restore sync enqueue failed")
-        }
+        SupabaseSync.deleteHistoryRows(removedIds.toList(), profileId, requireDurable = true)
+        SupabaseSync.supersedeWatchedMarkers(removedKeys.toList(), profileId, requireDurable = true)
+        plan.history.forEach { SupabaseSync.enqueueHistory(it, profileId) }
+        plan.watched.forEach { SupabaseSync.enqueueWatched(it, profileId) }
 
         WatchedStatusRepository.invalidateAllCaches()
         ContinueWatchingRefreshBus.requestRefresh()
@@ -982,6 +1001,34 @@ object BackupManager {
             .commit()
         if (!committed) {
             throw IllegalStateException("restore could not commit $WATCHED_OVERRIDES_PREFS")
+        }
+    }
+
+    /**
+     * A8: add-ons are applied only after the restore transaction commits. The
+     * legacy prefs blob and the addons section used to land before commit,
+     * publishing the restored list to StateFlow listeners and enqueueing a
+     * sync publish even when the restore rolled back.
+     */
+    private suspend fun restoreDeferredAddons(context: Context, plan: Plan) {
+        val hasLegacy = plan.parsed.addonsJson != null
+        val addonsSection = plan.sections.firstOrNull {
+            it.first == PrefsPayloadBuilder.KEY_ADDONS
+        }
+        if (!hasLegacy && addonsSection == null) return
+        if (com.kennyb1201.kbstream.data.addon.AddonsGuard.isKids(
+                ProfileManager.activeProfile.value
+            )
+        ) return
+        if (hasLegacy) {
+            restoreAddons(context, plan.parsed.addonsJson)
+        }
+        if (addonsSection != null) {
+            PrefsPayloadApplier.applyRestore(
+                context,
+                listOf(addonsSection),
+                skipProfiles = true
+            )
         }
     }
 

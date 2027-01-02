@@ -2128,7 +2128,8 @@ object SupabaseSync {
      */
     fun deleteHistoryRows(
         ids: List<String>,
-        profileId: String? = currentProfileId()
+        profileId: String? = currentProfileId(),
+        requireDurable: Boolean = false
     ) {
         if (ids.isEmpty()) return
         if (!isSignedIn()) {
@@ -2168,6 +2169,9 @@ object SupabaseSync {
             )
         ) {
             Log.w(TAG, "history delete: ${cleanIds.size} tombstone(s) queued, not yet durable")
+            if (requireDurable) {
+                throw IllegalStateException("history tombstones were not durable")
+            }
         }
         scheduleFlush()
     }
@@ -2702,7 +2706,8 @@ object SupabaseSync {
      */
     suspend fun supersedeWatchedMarkers(
         keys: List<String>,
-        profileId: String? = currentProfileId()
+        profileId: String? = currentProfileId(),
+        requireDurable: Boolean = false
     ) {
         val clean = keys.mapNotNull { key -> key.trim().takeIf { it.isNotBlank() } }.distinct()
         if (clean.isEmpty()) return
@@ -2756,6 +2761,9 @@ object SupabaseSync {
             )
         ) {
             Log.w(TAG, "watched retraction: ${clean.size} marker(s) queued, not yet durable")
+            if (requireDurable) {
+                throw IllegalStateException("watched retractions were not durable")
+            }
         }
         scheduleFlush()
     }

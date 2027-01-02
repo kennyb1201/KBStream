@@ -1607,6 +1607,19 @@ class MainActivity : ComponentActivity() {
                 it, mapOf("source" to "activity_create_profile_init")
             )
         }
+        // A8: recover a pre-restore snapshot retained by a restore that failed
+        // after commit. The identity stores are loaded now; run off the main
+        // thread so a large restore rollback never blocks first composition.
+        runCatching {
+            Thread({
+                runCatching {
+                    kotlinx.coroutines.runBlocking {
+                        com.kennyb1201.kbstream.data.backup.BackupManager
+                            .recoverInterruptedRestore(applicationContext)
+                    }
+                }
+            }, "backup-restore-recovery").apply { isDaemon = true }.start()
+        }
 
         // Kids Mode time guard: owns daily-limit/bedtime tracking and the
         // lock overlay state. It registers its own application-level lifecycle

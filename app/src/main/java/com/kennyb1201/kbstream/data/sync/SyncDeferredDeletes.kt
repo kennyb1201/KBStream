@@ -187,6 +187,10 @@ internal object SyncDeferredDeletes {
                     .put("enqueuedAtMs", item.enqueuedAtMs)
             )
         }
-        prefs(context).edit().putString(KEY_DELETES, array.toString()).apply()
+        // A8: staged deletes are a durable post-commit restore effect.
+        val committed = prefs(context).edit().putString(KEY_DELETES, array.toString()).commit()
+        if (!committed) {
+            throw IllegalStateException("could not commit staged sync deletes")
+        }
     }
 }

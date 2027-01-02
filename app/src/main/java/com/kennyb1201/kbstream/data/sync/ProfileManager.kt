@@ -411,18 +411,22 @@ object ProfileManager {
         // a no-active marker was the persisted-state unmask.
         when {
             chosen == null -> {
-                _activeProfile.value = null
                 if (previousActive != null) {
+                    // A8: drop old stores BEFORE emitting the null active
+                    // profile, matching setActive's drop-then-emit order.
                     runCatching { onActiveProfileChanged(null) }
+                    _activeProfile.value = null
                     runCatching { AppPreferences.warm(context) }
                     runCatching { KidsTimeGuard.refresh() }
+                } else {
+                    _activeProfile.value = null
                 }
             }
             previousActive?.id != chosen.id -> {
-                // A7: a stored switch runs the same full active transition as
-                // setActive, before consumers observe the new profile.
-                _activeProfile.value = chosen
+                // A8: drop with the incoming id BEFORE emitting it, so no
+                // collector can observe the new profile beside an old store.
                 runCatching { onActiveProfileChanged(chosen.id) }
+                _activeProfile.value = chosen
                 runCatching { AppPreferences.warm(context) }
                 runCatching { KidsTimeGuard.refresh() }
             }
@@ -1306,7 +1310,9 @@ object ProfileManager {
     /** Destructive profile effects staged until a backup restore commits. */
     internal data class DeferredDeletions(
         val tombstoned: List<String>,
-        val purged: List<Pair<String, String?>>
+        val purged: List<Pair<String, String?>>,
+        /** A8: vault PIN clears staged so restore never mutates the vault pre-commit. */
+        val pinClears: List<String> = emptyList()
     )
 
     internal fun applyDeferredDeletions(context: Context, pending: List<DeferredDeletions>) {
@@ -1314,6 +1320,19 @@ object ProfileManager {
             recordDeletions(context, effects.tombstoned)
             effects.purged.forEach { (id, guideName) ->
                 purgeDeletedProfileData(context, id, guideName)
+            }
+            effects.pinClears.forEach { id ->
+                val current = runCatching {
+                    com.kennyb1201.kbstream.data.security.PinVault.profileHash(context, id)
+                }.getOrNull()
+                if (current == null) return@forEach
+                val cleared = runCatching {
+                    com.kennyb1201.kbstream.data.security.PinVault
+                        .clearProfileHash(context, id)
+                }.getOrDefault(false)
+                if (!cleared) {
+                    throw IllegalStateException("restore could not clear PIN for $id")
+                }
             }
         }
     }
@@ -1334,7 +1353,11 @@ object ProfileManager {
         val now = System.currentTimeMillis()
         val editor = Prefs.file(context, PREFS).edit().putStringSet(KEY_DELETED, merged)
         fresh.forEach { id -> editor.putLong(deletedAtKey(id), now) }
-        editor.apply()
+        // A8: restore tombstones are a durable post-commit effect; a dropped
+        // write must surface instead of returning a green restore.
+        if (!editor.commit()) {
+            throw IllegalStateException("could not commit profile deletion tombstones")
+        }
     }
 
     /**
@@ -2409,29 +2432,36 @@ object ProfileManager {
             } else null
         // A3: a PIN cleared on a sibling must clear this device's vault entry in
         // the same apply, or vault-wins-on-read would resurrect the old PIN.
-        // Make the clear transactional with the record save: clear the vault
-        // first, refuse the whole apply if any clear fails, and put the hashes
-        // back if the save does not land.
+        // A8: during a backup restore the clear is staged for AFTER the restore
+        // commits, so a failed restore never mutates the vault pre-commit.
+        // Outside restore the clear stays transactional with the record save.
         val pinClears = mutableMapOf<String, String?>()
+        val deferPinClears = deferred != null
         merged.forEach { p ->
             val oldPin = localById[p.id]?.pinHash
             val vaultPin =
                 com.kennyb1201.kbstream.data.security.PinVault.profileHash(context, p.id)
             if (p.pinHash.isNullOrBlank() && (!oldPin.isNullOrBlank() || vaultPin != null)) {
-                val cleared = runCatching {
-                    com.kennyb1201.kbstream.data.security.PinVault
-                        .clearProfileHash(context, p.id)
-                }.getOrDefault(false)
-                if (!cleared) {
-                    pinClears.forEach { (id, previous) ->
-                        if (previous != null) {
-                            com.kennyb1201.kbstream.data.security.PinVault
-                                .setProfileHash(context, id, previous)
+                if (!deferPinClears) {
+                    val cleared = runCatching {
+                        com.kennyb1201.kbstream.data.security.PinVault
+                            .clearProfileHash(context, p.id)
+                    }.getOrDefault(false)
+                    if (!cleared) {
+                        pinClears.forEach { (id, previous) ->
+                            val restored = if (previous.isNullOrBlank()) {
+                                com.kennyb1201.kbstream.data.security.PinVault
+                                    .clearProfileHash(context, id)
+                            } else {
+                                com.kennyb1201.kbstream.data.security.PinVault
+                                    .setProfileHash(context, id, previous)
+                            }
+                            if (!restored) Log.w(TAG, "PIN rollback failed for $id")
                         }
+                        lastSyncApplyResult = "refused(pin-clear)"
+                        Log.w(TAG, "refusing to apply profiles: PIN clear failed for ${p.id}")
+                        return "refused(pin-clear)"
                     }
-                    lastSyncApplyResult = "refused(pin-clear)"
-                    Log.w(TAG, "refusing to apply profiles: PIN clear failed for ${p.id}")
-                    return "refused(pin-clear)"
                 }
                 pinClears[p.id] = vaultPin
             }
@@ -2446,11 +2476,18 @@ object ProfileManager {
         if (!saved) {
             // Batch F: an adopted rewrite must respect the submit outcome. No
             // stamps, no tombstones and no in-memory publish on a dropped write.
-            // Roll the vault PIN clears back with it.
-            pinClears.forEach { (id, previous) ->
-                if (previous != null) {
-                    com.kennyb1201.kbstream.data.security.PinVault
-                        .setProfileHash(context, id, previous)
+            // Roll the vault PIN clears back with it (including restoring an
+            // absent vault entry when the prior JSON had no hash).
+            if (!deferPinClears) {
+                pinClears.forEach { (id, previous) ->
+                    val restored = if (previous.isNullOrBlank()) {
+                        com.kennyb1201.kbstream.data.security.PinVault
+                            .clearProfileHash(context, id)
+                    } else {
+                        com.kennyb1201.kbstream.data.security.PinVault
+                            .setProfileHash(context, id, previous)
+                    }
+                    if (!restored) Log.w(TAG, "PIN rollback failed for $id")
                 }
             }
             lastSyncApplyResult = "save-failed"
@@ -2461,7 +2498,8 @@ object ProfileManager {
             deferred.add(
                 DeferredDeletions(
                     tombstoned = remoteDeleted,
-                    purged = removed.map { id -> id to removedGuides[id] }
+                    purged = removed.map { id -> id to removedGuides[id] },
+                    pinClears = pinClears.keys.toList()
                 )
             )
         } else {
@@ -2523,10 +2561,12 @@ object ProfileManager {
             // through sync instead. Nothing is activated here: the id is
             // cleared, the cache-reset sequence runs, and choosing a profile is
             // its own authenticated act again (see KidsGate).
-            _activeProfile.value = null
             Prefs.file(context, PREFS)
                 .edit().remove(KEY_ACTIVE).putBoolean(KEY_NO_ACTIVE, true).apply()
+            // A8: async active-removed uses the same drop-then-emit order as
+            // setActive/init; no collector sees null beside old stores.
             onActiveProfileChanged(null)
+            _activeProfile.value = null
         } else if (activeBefore != null) {
             // F3: the profile on screen was CHANGED by another device. Replace
             // this device's copy in place - no switch, no restart - so a

@@ -2757,12 +2757,13 @@ object PrefsPayloadApplier {
         sections: List<Pair<String, JsonObject>>,
         recordStamps: Boolean = true,
         skipProfiles: Boolean = false,
-        deferredProfileDeletions: MutableList<ProfileManager.DeferredDeletions>? = null
+        deferredProfileDeletions: MutableList<ProfileManager.DeferredDeletions>? = null,
+        /** A8: backup restore defers add-ons until the DB transaction commits. */
+        skipAddons: Boolean = false
     ) {
-        val effective = if (skipProfiles) {
-            sections.filterNot { it.first == PrefsPayloadBuilder.KEY_PROFILES }
-        } else {
-            sections
+        val effective = sections.filterNot { (key, _) ->
+            (skipProfiles && key == PrefsPayloadBuilder.KEY_PROFILES) ||
+                (skipAddons && key == PrefsPayloadBuilder.KEY_ADDONS)
         }
         if (effective.isEmpty()) return
         val ordered = effective.sortedBy {
